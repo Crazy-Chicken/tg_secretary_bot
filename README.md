@@ -205,6 +205,7 @@ GITHUB_TOKEN=<fine-grained PAT> ./scripts/dispatch-catchup.sh
 - `TGCLOUD_TOKEN` даёт доступ к деплою проекта — храните его только в GitHub Secrets.
 - GitHub Actions может задержать уже созданный run из-за очереди, но сам run при dispatch создаётся сразу, а не через часы, как `schedule`.
 - `/cron` доступен только администратору бота и ничего не отправляет в бизнес-чаты, кроме реальных ответов на зависшие сообщения.
+- cron-job.org — сторонний сервис, и PAT хранится в его настройках. Если это неприемлемо, тот же `workflow_dispatch` можно вызывать из **Cloudflare Worker** по cron trigger: PAT лежит в Worker secret, публичного URL у Worker нет. Это тоже serverless-вариант, но требует аккаунт Cloudflare и деплой Worker.
 
 ### Ручной запуск
 
