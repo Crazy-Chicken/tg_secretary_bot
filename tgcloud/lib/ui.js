@@ -472,14 +472,15 @@ export function globalLimitsScreen(g) {
 Дневной лимит расходов: <b>${g.defaultDailyCostLimit === -1 ? '∞' : money(g.defaultDailyCostLimit)}</b>
 Месячный лимит расходов: <b>${g.defaultMonthlyCostLimit === -1 ? '∞' : money(g.defaultMonthlyCostLimit)}</b>
 
+Глобальный AI: <b>${g.aiEnabled ? 'включён' : 'выключен'}</b>
 Догон просроченных пауз: <b>${g.autoRetryExpired ? 'включён' : 'выключен'}</b>
-<i>Догон выполняется cron из GitHub Actions раз в 30 минут.</i>`,
+<i>Догон выполняется cron из GitHub Actions раз в 30 минут. Глобальное выключение AI останавливает ответы у всех пользователей.</i>`,
     keyboard: [
       [btn(`${check(g.defaultDailyRequestLimit === 50)}50`, 'adminlim:dreq:50'), btn(`${check(g.defaultDailyRequestLimit === 100)}100`, 'adminlim:dreq:100'), btn(`${check(g.defaultDailyRequestLimit === 500)}500`, 'adminlim:dreq:500'), btn(`${check(g.defaultDailyRequestLimit === -1)}∞`, 'adminlim:dreq:-1')],
       [btn(`${check(g.defaultMonthlyRequestLimit === 500)}500`, 'adminlim:mreq:500'), btn(`${check(g.defaultMonthlyRequestLimit === 2000)}2000`, 'adminlim:mreq:2000'), btn(`${check(g.defaultMonthlyRequestLimit === 10000)}10000`, 'adminlim:mreq:10000'), btn(`${check(g.defaultMonthlyRequestLimit === -1)}∞`, 'adminlim:mreq:-1')],
       [btn(`${check(g.defaultDailyCostLimit === 1)}$1`, 'adminlim:dcost:1'), btn(`${check(g.defaultDailyCostLimit === 2)}$2`, 'adminlim:dcost:2'), btn(`${check(g.defaultDailyCostLimit === 5)}$5`, 'adminlim:dcost:5'), btn(`${check(g.defaultDailyCostLimit === -1)}∞`, 'adminlim:dcost:-1')],
       [btn(`${check(g.defaultMonthlyCostLimit === 10)}$10`, 'adminlim:mcost:10'), btn(`${check(g.defaultMonthlyCostLimit === 20)}$20`, 'adminlim:mcost:20'), btn(`${check(g.defaultMonthlyCostLimit === 50)}$50`, 'adminlim:mcost:50'), btn(`${check(g.defaultMonthlyCostLimit === -1)}∞`, 'adminlim:mcost:-1')],
-      [btn(`Догон пауз: ${g.autoRetryExpired ? 'вкл' : 'выкл'}`, 'adminlim:retry')],
+      [btn(`Глобальный AI: ${g.aiEnabled ? 'вкл' : 'выкл'}`, 'adminlim:ai'), btn(`Догон пауз: ${g.autoRetryExpired ? 'вкл' : 'выкл'}`, 'adminlim:retry')],
       back('main'),
     ],
   };

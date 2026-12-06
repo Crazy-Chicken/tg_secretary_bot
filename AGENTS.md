@@ -111,6 +111,8 @@ Business-specific rules that bite:
 - `ai_runs` stores `app_user_id`, tokens, and approximate `cost_usd`. Check
   `checkUserBudget` before every AI call (replies, summaries, ask) and record the
   run. Role `unlimited`/`admin` bypasses limits; `is_blocked` always wins.
+  `settings.aiEnabled` is the global master switch; `user_settings.ai_enabled`
+  is the per-user switch. `effectiveSettings` combines them.
 - The admin can manage users via `/users` and the `user:*`, `ulim:*`,
   `adminlim:*` callbacks. Prevent self-demotion/self-block in the UI and handlers.
 

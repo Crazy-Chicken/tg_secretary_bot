@@ -765,6 +765,12 @@ async function route({ data, adminChatId, messageId, userId, user }) {
       await F.sendGlobalLimitsScreen({ adminChatId, messageId, edit, user });
       return;
     }
+    if (field === 'ai') {
+      const g = await getGlobalSettings();
+      await updateGlobalSettings({ aiEnabled: !g.aiEnabled });
+      await F.sendGlobalLimitsScreen({ adminChatId, messageId, edit, user });
+      return;
+    }
     const map = {
       dreq: 'defaultDailyRequestLimit',
       mreq: 'defaultMonthlyRequestLimit',
