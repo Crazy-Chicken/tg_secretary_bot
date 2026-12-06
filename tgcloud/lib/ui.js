@@ -89,25 +89,88 @@ ${admin ? `Модель: <code>${esc(s.opencodeModel || '—')}</code>\nOpenCode
 
 <i>Выберите раздел:</i>`;
 
-  const keyboard = [];
-  if (admin && !hasKey) {
-    keyboard.push([btn('⚙️ Настроить OpenCode', 'oc:key')]);
-  }
-  keyboard.push(
+  const keyboard = [
     [btn(s.aiEnabled ? '⏸ Выключить AI' : '▶️ Включить AI', 'ai:toggle'), btn('📊 Статистика', 'stats:24h')],
     [btn(`💬 Чаты${waiting ? ` (${waiting})` : ''}`, 'chats:0'), btn('📝 Сводка', 'sum:menu')],
     [btn('✍️ Стиль ответов', 'style:menu'), btn('🕐 Расписание', 'work:menu')],
     [btn('🔔 Уведомления', 'notif:menu'), btn('🗂 Данные', 'data:menu')],
     [btn('💳 Мои лимиты', 'limits:me'), btn('❓ Помощь', 'help')],
-  );
+  ];
   if (admin) {
-    keyboard.push(
-      [btn('👥 Пользователи', 'users:0'), btn('⚙️ OpenCode', 'oc:menu')],
-      [btn('🌐 Общие лимиты', 'adminlimits:menu')],
-    );
+    keyboard.push([btn('⬅️ К разделам', 'admin:home')]);
   }
 
   return { text, keyboard };
+}
+
+export function adminHomeScreen({
+  user,
+  s,
+  connections,
+  chatsCount,
+  waiting,
+  businessReady,
+  usage,
+  limits,
+}) {
+  const active = (connections || []).filter((c) => c.isEnabled);
+  const connText = active.length
+    ? active
+        .map((c) => `${esc(c.ownerName || 'аккаунт')}${c.ownerUsername ? ` (@${esc(c.ownerUsername)})` : ''}`)
+        .join(', ')
+    : 'нет';
+  const status = !s.aiEnabled
+    ? '⏸ выключен'
+    : s.opencodeApiKey
+      ? '✅ включён'
+      : '⚠️ включён, но OpenCode не настроен';
+  const modeWarning = businessReady === false
+    ? '\n⚠️ <b>Secretary Mode выключен.</b> В @BotFather откройте бота → Mode Settings → Secretary Mode.\n'
+    : '';
+  const day = usage?.day || { requests: 0 };
+  const limitText = limits?.unlimited
+    ? 'без лимитов'
+    : limits
+      ? `день ${num(day.requests)}/${limitValue(limits.dailyRequests)}`
+      : '—';
+
+  return {
+    text: `<b>🤖 AI-секретарь</b>
+Роль: <b>Администратор</b>
+
+Статус AI: ${status}
+${modeWarning}Подключение: ${connText}
+Чатов: <b>${num(chatsCount)}</b> · Ждут ответа: <b>${num(waiting)}</b>
+Лимиты: ${limitText}
+Модель: <code>${esc(s.opencodeModel || '—')}</code>
+OpenCode: ${s.opencodeApiKey ? '✅ ключ сохранён' : '❌ ключ не задан'}
+
+<i>Настройки разделены на личные и общие.</i>`,
+    keyboard: [
+      [btn('👤 Мои настройки', 'main'), btn('🛠 Общие настройки', 'admin:global')],
+      [btn('❓ Помощь', 'help')],
+    ],
+  };
+}
+
+export function adminGlobalScreen({ global, summary }) {
+  return {
+    text: `<b>🛠 Общие настройки</b>
+
+Пользователей: <b>${num(summary?.total || 0)}</b> · админов: ${num(summary?.admins || 0)} · без лимитов: ${num(summary?.unlimited || 0)} · заблокировано: ${num(summary?.blocked || 0)}
+
+OpenCode: ${global.opencodeApiKey ? '✅ ключ сохранён' : '❌ ключ не задан'}
+Модель: <code>${esc(global.opencodeModel || '—')}</code>
+Глобальный AI: <b>${global.aiEnabled ? 'включён' : 'выключен'}</b>
+Догон пауз: <b>${global.autoRetryExpired ? 'включён' : 'выключен'}</b>
+
+<i>Здесь только то, что влияет на всех пользователей.</i>`,
+    keyboard: [
+      [btn('👥 Пользователи', 'users:0'), btn('🌐 Общие лимиты', 'adminlimits:menu')],
+      [btn('⚙️ OpenCode', 'oc:menu')],
+      [btn('⬅️ К разделам', 'admin:home')],
+    ],
+  };
 }
 
 export function styleScreen(s) {
@@ -358,12 +421,12 @@ ${usageLine ? `Лимиты: ${usageLine}` : ''}${usageError ? `\n\n⚠️ Не 
         [btn('🔑 Изменить ключ', 'oc:key'), btn('🤖 Выбрать модель', 'oc:models:0')],
         [btn('🧪 Проверить связь', 'oc:test'), btn('📈 Лимиты', 'oc:usage')],
         [btn('🌐 Base URL', 'oc:base'), btn('🗑 Удалить ключ', 'oc:delete')],
-        back('main'),
+        back('admin:global', '⬅️ К общим настройкам'),
       ]
     : [
         [btn('🔑 Добавить ключ', 'oc:key')],
         [btn('🌐 Изменить Base URL', 'oc:base')],
-        back('main'),
+        back('admin:global', '⬅️ К общим настройкам'),
       ];
 
   return { text, keyboard };
@@ -481,7 +544,7 @@ export function globalLimitsScreen(g) {
       [btn(`${check(g.defaultDailyCostLimit === 1)}$1`, 'adminlim:dcost:1'), btn(`${check(g.defaultDailyCostLimit === 2)}$2`, 'adminlim:dcost:2'), btn(`${check(g.defaultDailyCostLimit === 5)}$5`, 'adminlim:dcost:5'), btn(`${check(g.defaultDailyCostLimit === -1)}∞`, 'adminlim:dcost:-1')],
       [btn(`${check(g.defaultMonthlyCostLimit === 10)}$10`, 'adminlim:mcost:10'), btn(`${check(g.defaultMonthlyCostLimit === 20)}$20`, 'adminlim:mcost:20'), btn(`${check(g.defaultMonthlyCostLimit === 50)}$50`, 'adminlim:mcost:50'), btn(`${check(g.defaultMonthlyCostLimit === -1)}∞`, 'adminlim:mcost:-1')],
       [btn(`Глобальный AI: ${g.aiEnabled ? 'вкл' : 'выкл'}`, 'adminlim:ai'), btn(`Догон пауз: ${g.autoRetryExpired ? 'вкл' : 'выкл'}`, 'adminlim:retry')],
-      back('main'),
+      back('admin:global', '⬅️ К общим настройкам'),
     ],
   };
 }
@@ -512,7 +575,7 @@ export function usersScreen({ users, page, total, summary }) {
     nav.push(btn('➡️', safePage < totalPages - 1 ? `users:${safePage + 1}` : 'noop'));
   }
   if (nav.length) rows.push(nav);
-  rows.push(back('main'));
+  rows.push(back('admin:global', '⬅️ К общим настройкам'));
 
   return {
     text: `<b>👥 Пользователи</b>
@@ -666,7 +729,7 @@ export function confirmClearAll(counts) {
   };
 }
 
-export function helpScreen({ admin = false } = {}) {
+export function helpScreen({ admin = false, backTo = 'main' } = {}) {
   return {
     text: `<b>❓ Как это работает</b>
 
@@ -707,6 +770,6 @@ ${admin ? '/users — пользователи\n/user &lt;tg_id&gt; — карт
 
 <b>Приватность</b>
 Сообщения и настройки пользователей хранятся в базе Telegram Serverless. Каждый пользователь видит только свои диалоги и статистику. Ключ OpenCode хранится у администратора. Срок хранения можно ограничить в разделе «Данные».`,
-    keyboard: [[btn('🏠 В меню', 'main')]],
+    keyboard: [[btn('⬅️ Назад', backTo)]],
   };
 }

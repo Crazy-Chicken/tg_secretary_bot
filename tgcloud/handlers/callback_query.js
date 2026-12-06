@@ -131,6 +131,16 @@ async function route({ data, adminChatId, messageId, userId, user }) {
     return;
   }
 
+  if (root === 'admin' && parts[1] === 'home') {
+    await F.sendHomeScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
+  if (root === 'admin' && parts[1] === 'global') {
+    await F.sendAdminGlobalScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
   if (root === 'help') {
     await F.sendHelpScreen({ adminChatId, messageId, edit, user });
     return;
@@ -785,6 +795,6 @@ async function route({ data, adminChatId, messageId, userId, user }) {
     return;
   }
 
-  // Unknown callback: fall back to the main menu.
-  await F.sendMainScreen({ adminChatId, messageId, edit, user });
+  // Unknown callback: fall back to the top-level section for this role.
+  await F.sendHomeScreen({ adminChatId, messageId, edit, user });
 }

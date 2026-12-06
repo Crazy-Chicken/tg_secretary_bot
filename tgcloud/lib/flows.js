@@ -31,7 +31,7 @@ import {
   isWithinWorkHours,
 } from './util.js';
 
-export async function sendMainScreen({ adminChatId, messageId, edit = false, user }) {
+async function homeData(user) {
   const [global, s, connections, chatsCount, waiting, me, usage] = await Promise.all([
     getGlobalSettings(),
     effectiveSettings(user.id),
@@ -41,8 +41,8 @@ export async function sendMainScreen({ adminChatId, messageId, edit = false, use
     api.getMe().catch(() => null),
     getUserUsage(user),
   ]);
-  const screen = ui.mainScreen({
-    user,
+  return {
+    global,
     s,
     connections,
     chatsCount,
@@ -50,9 +50,46 @@ export async function sendMainScreen({ adminChatId, messageId, edit = false, use
     businessReady: me ? Boolean(me.can_connect_to_business) : undefined,
     usage,
     limits: effectiveLimits(user, global),
+  };
+}
+
+export async function sendHomeScreen({ adminChatId, messageId, edit = false, user }) {
+  const data = await homeData(user);
+  const screen = isAdmin(user)
+    ? ui.adminHomeScreen({ user, ...data })
+    : ui.mainScreen({ user, ...data, admin: false });
+  return showScreen({ chatId: adminChatId, messageId, screen, edit });
+}
+
+export async function sendMainScreen({ adminChatId, messageId, edit = false, user }) {
+  const data = await homeData(user);
+  const screen = ui.mainScreen({
+    user,
+    ...data,
     admin: isAdmin(user),
   });
   return showScreen({ chatId: adminChatId, messageId, screen, edit });
+}
+
+export async function sendAdminGlobalScreen({ adminChatId, messageId, edit = false, user }) {
+  if (!isAdmin(user)) {
+    return showScreen({
+      chatId: adminChatId,
+      messageId,
+      screen: {
+        text: '⚠️ Недостаточно прав.',
+        keyboard: [[{ text: '🏠 Меню', callback_data: 'admin:home' }]],
+      },
+      edit,
+    });
+  }
+  const [global, summary] = await Promise.all([getGlobalSettings(), adminUsersSummary()]);
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.adminGlobalScreen({ global, summary }),
+    edit,
+  });
 }
 
 export async function sendStyleScreen({ adminChatId, messageId, edit = false, user }) {
@@ -378,7 +415,10 @@ export async function sendHelpScreen({ adminChatId, messageId, edit = false, use
   return showScreen({
     chatId: adminChatId,
     messageId,
-    screen: ui.helpScreen({ admin: isAdmin(user) }),
+    screen: ui.helpScreen({
+      admin: isAdmin(user),
+      backTo: isAdmin(user) ? 'admin:home' : 'main',
+    }),
     edit,
   });
 }

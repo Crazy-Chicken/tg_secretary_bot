@@ -387,7 +387,7 @@ export default async function (message) {
   if (cmd) await clearAdminState(userId);
 
   if (cmd === '/cancel') {
-    await F.sendMainScreen({ adminChatId, user });
+    await F.sendHomeScreen({ adminChatId, user });
     return;
   }
 
@@ -401,7 +401,7 @@ export default async function (message) {
       }
     }
 
-    await F.sendMainScreen({ adminChatId, user });
+    await F.sendHomeScreen({ adminChatId, user });
 
     if (
       !deep &&
@@ -424,7 +424,7 @@ export default async function (message) {
   }
 
   if (cmd === '/menu' || cmd === '/settings') {
-    await F.sendMainScreen({ adminChatId, user });
+    await F.sendHomeScreen({ adminChatId, user });
     return;
   }
 
