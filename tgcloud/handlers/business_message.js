@@ -11,7 +11,6 @@ import {
   getChatById,
   getConnection,
   getHistory,
-  getLastMessage,
   hasMessage,
   insertMessage,
   maybeCleanup,
@@ -70,11 +69,8 @@ async function handleOffHours({ user, settings, connection, chat }) {
 export default async function (message) {
   const bcId = message?.business_connection_id;
   if (!bcId || !message?.chat) return;
-
-  const fromBusinessBot = Boolean(message.sender_business_bot);
-  // A business bot's message is a normal incoming message on the other side.
-  // Skip only direct bot messages that are not sent on behalf of an account.
-  if (!fromBusinessBot && message.from?.is_bot) return;
+  if (message.sender_business_bot) return; // our own/other bot's outgoing message
+  if (message.from?.is_bot) return;
 
   let connection = await getConnection(bcId);
   let user = connection?.appUserId ? await getUserById(connection.appUserId) : null;
@@ -102,10 +98,6 @@ export default async function (message) {
   const chat = await upsertChatFromMessage(connection, message, direction, settings);
   if (!chat) return;
 
-  // Fetched before inserting: used to decide whether a business-bot message
-  // is a direct counter-reply to the owner's recent manual message.
-  const previous = await getLastMessage(chat.id);
-
   const fromName =
     [message.from?.first_name, message.from?.last_name].filter(Boolean).join(' ') ||
     message.from?.username ||
@@ -130,25 +122,6 @@ export default async function (message) {
   // Owner wrote manually: the chat is paused for a while, no AI reply.
   if (direction === 'owner') return;
 
-  // Counter-correspondence: answer another business bot only when it replies
-  // right after the owner's own message. After our AI answer the previous
-  // message is 'ai', so the next bot message stops here instead of looping.
-  const afterRecentOwner =
-    previous?.direction === 'owner' &&
-    nowSec() - Number(previous.createdAt || 0) < 600;
-  const counterReply = fromBusinessBot && afterRecentOwner;
-  if (fromBusinessBot && !counterReply) {
-    await updateIncomingClassification(insertedId, {
-      aiAction: 'skip',
-      aiSummary: 'Встречный ответ бота: цепочка остановлена',
-    });
-    // This is a bot-to-bot message, not a customer waiting for a human.
-    await updateChat(chat.id, {
-      unreadCount: Math.max(0, Number(chat.unreadCount || 1) - 1),
-    });
-    return;
-  }
-
   await maybeCleanup(settings, user.id);
 
   if (user.isBlocked) {
@@ -169,9 +142,7 @@ export default async function (message) {
   if (!chat.isEnabled) return;
 
   const now = nowSec();
-  // A bot-to-bot counter-reply is allowed even while the chat is paused after
-  // the owner's own message; that pause is for human conversations.
-  if (Number(chat.pausedUntil || 0) > now && !counterReply) return;
+  if (Number(chat.pausedUntil || 0) > now) return;
 
   if (!isWithinWorkHours(settings)) {
     await handleOffHours({ user, settings, connection, chat });
@@ -264,11 +235,7 @@ export default async function (message) {
   if (result.action === 'reply' && result.reply) {
     try {
       const freshChat = await getChatById(chat.id);
-      if (
-        !freshChat ||
-        !freshChat.isEnabled ||
-        (!counterReply && Number(freshChat.pausedUntil || 0) > nowSec())
-      ) {
+      if (!freshChat || !freshChat.isEnabled || Number(freshChat.pausedUntil || 0) > nowSec()) {
         return;
       }
 

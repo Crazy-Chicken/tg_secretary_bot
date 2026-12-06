@@ -85,13 +85,11 @@ Business-specific rules that bite:
 - Only private chats with an incoming message in the last 24 hours are eligible
   when `rights.can_reply` is true. The bot cannot initiate a business chat.
 - `sender_business_bot` marks messages sent by a bot on behalf of the account.
-  Do not skip all of them: in counter-correspondence another user's business
-  bot is a valid sender. Allow a bot message only when the previous message in
-  the chat is a recent manual owner message; that counter-reply bypasses the
-  pause set by the owner's message. After our AI reply the chain stops.
-  Owner messages have `from.id === connection.userId`; always skip those for AI
-  replies. Direct bot messages (`from.is_bot` without `sender_business_bot`)
-  are ignored.
+  Telegram does not deliver messages sent by bots to the business bot's
+  webhook, so the handler skips them. Native bot-to-bot counter-correspondence
+  in business chats is impossible; a synthetic relay would be a separate
+  feature. Owner messages have `from.id === connection.userId` and must not
+  trigger an AI reply.
 - Telegram does **not** backfill chat history. Stats and summaries only cover
   messages observed after the connection was created.
 - Inline callback buttons do not work inside business chats; the admin panel is
