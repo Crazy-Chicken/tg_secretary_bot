@@ -1,5 +1,5 @@
 {
-  "name": "my_secretary_blyt_bot",
+  "name": "tg_personal_secretary_bot",
   "private": true,
   "devDependencies": {
     "@tgcloud/cli": "^0.2.0"
