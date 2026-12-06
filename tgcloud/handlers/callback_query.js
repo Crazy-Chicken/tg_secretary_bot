@@ -486,6 +486,10 @@ async function route({ data, adminChatId, messageId, userId, user }) {
       return;
     }
     if (action === 'replyunread') {
+      // "Ответить сейчас" is an explicit override: unpause the chat and then
+      // process the pending message. Without this the chat stayed paused after
+      // the forced reply.
+      await D.updateChat(chat.id, { pausedUntil: 0 });
       await F.runUnreadReply({ adminChatId, user, chatId: chat.id, force: true });
       await F.sendChatScreen({ adminChatId, messageId, chatId: chat.id, edit, user });
       return;

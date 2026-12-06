@@ -155,10 +155,40 @@ Pay-as-you-go вместо Go: base URL `https://opencode.ai/inference`, тот 
 
 Ограничения GitHub Actions:
 
-- Расписание может задерживаться на несколько минут; это не точный таймер.
-- Интервал 30 минут выбран, чтобы не выйти за бесплатные минуты private-репозитория. Можно поставить `*/10`, если хватает квоты.
+- Расписание может задерживаться или вообще не создавать запуск; это best-effort, а не точный таймер.
+- Интервал 30 минут выбран, чтобы не выйти за бесплатные минуты. Для public-репозитория минуты не расходуются.
 - `TGCLOUD_TOKEN` даёт доступ к деплою проекта — храните его только в GitHub Secrets.
 - `/cron` доступен только администратору бота и ничего не отправляет в бизнес-чаты, кроме реальных ответов на зависшие сообщения.
+
+### Если `schedule` не запускается
+
+Если в Actions нет запусков с event `schedule`, но `workflow_dispatch` работает — это проблема планировщика GitHub, а не кода. В боте уже есть fallback:
+
+- при `/start` администратора выполняется один лёгкий догон просроченных пауз;
+- кнопка **🛠 Общие настройки → ▶️ Догнать паузы**;
+- команда `/cron`.
+
+Для настоящего автоматического cron без GitHub scheduler используйте внешний вызов `workflow_dispatch`:
+
+1. Создайте fine-grained PAT с правом **Actions: write** на этот репозиторий.
+2. В cron-job.org (или system cron) раз в 30 минут вызывайте:
+
+```http
+POST https://api.github.com/repos/Crazy-Chicken/tg_secretary_bot/actions/workflows/catchup.yml/dispatches
+Authorization: Bearer <PAT>
+Accept: application/vnd.github+json
+Content-Type: application/json
+
+{"ref":"main"}
+```
+
+Либо запускайте готовый скрипт:
+
+```bash
+GITHUB_TOKEN=<PAT> ./scripts/dispatch-catchup.sh
+```
+
+Это надёжно запускает тот же GitHub Actions workflow, просто триггер находится вне GitHub. Если PAT не нужен — остаются `/start`, кнопка и `/cron`.
 
 ## Команды
 
