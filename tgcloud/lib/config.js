@@ -29,6 +29,9 @@ export const APP = {
   maxContextMessages: 24,
   // Admin-selectable depth of the dialog history sent to the model.
   contextMessageOptions: [12, 24, 48, 96],
+  // Admin-selectable reasoning effort and temperature for AI replies.
+  reasoningEffortOptions: ['auto', 'low', 'medium', 'high', 'max'],
+  replyTemperatureOptions: [0, 0.2, 0.35, 0.5, 0.7, 0.9],
   maxReplyChars: 3300,
   maxSummaryChars: 3200,
   maxKnowledgeChars: 3500,

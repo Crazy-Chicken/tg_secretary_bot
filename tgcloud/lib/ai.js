@@ -22,8 +22,21 @@ function normalizeAction(value, reply) {
   return reply ? 'reply' : 'skip';
 }
 
+function replyReasoningEffort(settings) {
+  const value = String(settings?.replyReasoningEffort || '').trim().toLowerCase();
+  return value && value !== 'auto' ? value : '';
+}
+
+function replyMaxTokens(effort) {
+  if (effort === 'max') return 2200;
+  if (effort === 'high') return 1600;
+  if (effort === 'medium') return 1200;
+  return 900;
+}
+
 export async function generateReply({ appUserId, settings, connection, chat: chatRow, incoming, history }) {
   const started = Date.now();
+  const effort = replyReasoningEffort(settings);
   let result;
   try {
     result = await chat(settings, {
@@ -34,8 +47,9 @@ export async function generateReply({ appUserId, settings, connection, chat: cha
         history,
         incoming,
       }),
-      temperature: 0.35,
-      maxTokens: 900,
+      temperature: Number(settings.replyTemperature ?? 0.35),
+      maxTokens: replyMaxTokens(effort),
+      reasoningEffort: effort,
       sessionId: sessionFor('chat', chatRow.id),
     });
   } catch (e) {

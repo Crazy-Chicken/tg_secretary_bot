@@ -148,6 +148,7 @@ export async function chat(settings, {
   temperature = 0.3,
   maxTokens = 800,
   sessionId,
+  reasoningEffort,
 } = {}) {
   if (!settings?.opencodeApiKey) {
     throw new OpenCodeError('API-ключ OpenCode не задан. Откройте «OpenCode» в меню бота.', {
@@ -165,6 +166,8 @@ export async function chat(settings, {
     stream: false,
   };
   if (maxTokens) body.max_tokens = maxTokens;
+  const effort = String(reasoningEffort || '').trim().toLowerCase();
+  if (effort && effort !== 'auto') body.reasoning_effort = effort;
 
   let data;
   try {

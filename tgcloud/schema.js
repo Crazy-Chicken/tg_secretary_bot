@@ -17,6 +17,8 @@ export const settings = table('settings', {
   opencodeApiKey: text('opencode_api_key').default(''),
   opencodeBaseUrl: text('opencode_base_url').default('https://opencode.ai/inference/go'),
   opencodeModel: text('opencode_model').default('deepseek-v4.1-flash'),
+  replyReasoningEffort: text('reply_reasoning_effort').default(''),
+  replyTemperature: real('reply_temperature').default(0.35),
 
   aiEnabled: boolean('ai_enabled').default(true),
 

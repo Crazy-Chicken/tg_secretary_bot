@@ -39,6 +39,14 @@ function usageText(usage) {
 
 const money = (value) => `$${(Number(value) || 0).toFixed(2)}`;
 const limitValue = (value) => (Number(value) === -1 ? '∞' : num(value));
+const REASONING_LABELS = {
+  auto: 'авто',
+  low: 'низкий',
+  medium: 'средний',
+  high: 'высокий',
+  max: 'максимальный',
+};
+const reasoningLabel = (value) => REASONING_LABELS[String(value || 'auto')] || String(value || 'авто');
 
 export function mainScreen({
   user,
@@ -164,12 +172,13 @@ OpenCode: ${global.opencodeApiKey ? '✅ ключ сохранён' : '❌ кл�
 Глобальный AI: <b>${global.aiEnabled ? 'включён' : 'выключен'}</b>
 Догон пауз: <b>${global.autoRetryExpired ? 'включён' : 'выключен'}</b>
 Контекст диалога: <b>${num(global.maxContextMessages || APP.maxContextMessages)}</b> сообщений
+Размышления: <b>${reasoningLabel(global.replyReasoningEffort)}</b> · температура: <b>${Number(global.replyTemperature ?? 0.35).toFixed(2)}</b>
 
 <i>Здесь только то, что влияет на всех пользователей.</i>`,
     keyboard: [
       [btn('👥 Пользователи', 'users:0'), btn('🌐 Общие лимиты', 'adminlimits:menu')],
       [btn('⚙️ OpenCode', 'oc:menu'), btn('🧠 Контекст диалога', 'adminctx:menu')],
-      [btn('▶️ Догнать паузы', 'admin:cron')],
+      [btn('🎛 AI-параметры', 'adminai:menu'), btn('▶️ Догнать паузы', 'admin:cron')],
       [btn('⬅️ К разделам', 'admin:home')],
     ],
   };
@@ -189,6 +198,45 @@ AI получает последние <b>${num(current)}</b> сообщений
     keyboard: [
       options.slice(0, 2).map((value) => btn(`${check(current === value)}${value}`, `adminctx:set:${value}`)),
       options.slice(2).map((value) => btn(`${check(current === value)}${value}`, `adminctx:set:${value}`)),
+      back('admin:global', '⬅️ К общим настройкам'),
+    ],
+  };
+}
+
+export function adminAiParamsScreen({ global }) {
+  const effort = String(global.replyReasoningEffort || 'auto');
+  const temperature = Number(global.replyTemperature ?? 0.35);
+  const effortOptions = APP.reasoningEffortOptions || ['auto', 'low', 'medium', 'high', 'max'];
+  const temperatureOptions = APP.replyTemperatureOptions || [0, 0.2, 0.35, 0.5, 0.7, 0.9];
+
+  const effortRows = [];
+  for (let i = 0; i < effortOptions.length; i += 2) {
+    effortRows.push(
+      effortOptions
+        .slice(i, i + 2)
+        .map((value) => btn(`${check(effort === value)}${reasoningLabel(value)}`, `adminai:effort:${value}`)),
+    );
+  }
+
+  const temperatureRows = [];
+  for (let i = 0; i < temperatureOptions.length; i += 3) {
+    temperatureRows.push(
+      temperatureOptions
+        .slice(i, i + 3)
+        .map((value) => btn(`${check(temperature === value)}${value.toFixed(2)}`, `adminai:temp:${value}`)),
+    );
+  }
+
+  return {
+    text: `<b>🎛 AI-параметры ответов</b>
+
+Уровень размышлений: <b>${reasoningLabel(effort)}</b>
+Температура: <b>${temperature.toFixed(2)}</b>
+
+<i>Размышления: «авто» не передаёт параметр, остальные значения задают глубину. Поддержка уровней зависит от модели; «авто» безопасно для любой. Температура: ниже — стабильнее, выше — креативнее. Применяется к ответам AI-секретаря; высокие значения увеличивают расход токенов.</i>`,
+    keyboard: [
+      ...effortRows,
+      ...temperatureRows,
       back('admin:global', '⬅️ К общим настройкам'),
     ],
   };

@@ -418,6 +418,17 @@ export async function getHistory(chatId, limit = APP.maxContextMessages) {
   return rows.reverse();
 }
 
+export async function getLastMessage(chatId) {
+  const id = Number(chatId);
+  if (!id) return null;
+  return db
+    .select()
+    .from(messages)
+    .where(and(eq(messages.chatId, id), eq(messages.isDeleted, false)))
+    .orderBy(desc(messages.createdAt), desc(messages.id))
+    .get();
+}
+
 export async function getMessagesForPeriod(chatId, from, to, limit = 30) {
   const rows = await db
     .select()

@@ -153,6 +153,23 @@ async function route({ data, adminChatId, messageId, userId, user }) {
     return;
   }
 
+  if (root === 'adminai' && admin) {
+    if (parts[1] === 'effort') {
+      const value = String(parts[2] || 'auto');
+      if ((APP.reasoningEffortOptions || []).includes(value)) {
+        await updateGlobalSettings({ replyReasoningEffort: value === 'auto' ? '' : value });
+      }
+    }
+    if (parts[1] === 'temp') {
+      const value = Number(parts[2]);
+      if ((APP.replyTemperatureOptions || []).includes(value)) {
+        await updateGlobalSettings({ replyTemperature: value });
+      }
+    }
+    await F.sendAdminAiParamsScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
   if (root === 'admin' && parts[1] === 'cron') {
     if (!admin) {
       await sendHint(adminChatId, '⚠️ Недостаточно прав.');

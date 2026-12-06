@@ -113,6 +113,27 @@ export async function sendAdminContextScreen({ adminChatId, messageId, edit = fa
   });
 }
 
+export async function sendAdminAiParamsScreen({ adminChatId, messageId, edit = false, user }) {
+  if (!isAdmin(user)) {
+    return showScreen({
+      chatId: adminChatId,
+      messageId,
+      screen: {
+        text: '⚠️ Недостаточно прав.',
+        keyboard: [[{ text: '🏠 Меню', callback_data: 'admin:home' }]],
+      },
+      edit,
+    });
+  }
+  const global = await getGlobalSettings();
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.adminAiParamsScreen({ global }),
+    edit,
+  });
+}
+
 export async function sendStyleScreen({ adminChatId, messageId, edit = false, user }) {
   const s = await getUserSettings(user.id);
   return showScreen({ chatId: adminChatId, messageId, screen: ui.styleScreen(s), edit });

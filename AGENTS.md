@@ -85,8 +85,12 @@ Business-specific rules that bite:
 - Only private chats with an incoming message in the last 24 hours are eligible
   when `rights.can_reply` is true. The bot cannot initiate a business chat.
 - `sender_business_bot` marks messages sent by a bot on behalf of the account.
-  The handler must skip those to avoid loops; owner messages have
-  `from.id === connection.userId`.
+  Do not skip all of them: in counter-correspondence another user's business
+  bot is a valid sender. Allow a bot message only when the previous message in
+  the chat is a recent manual owner message; after our AI reply the chain stops.
+  Owner messages have `from.id === connection.userId`; always skip those for AI
+  replies. Direct bot messages (`from.is_bot` without `sender_business_bot`)
+  are ignored.
 - Telegram does **not** backfill chat history. Stats and summaries only cover
   messages observed after the connection was created.
 - Inline callback buttons do not work inside business chats; the admin panel is
@@ -107,12 +111,14 @@ Business-specific rules that bite:
   no users yet, the first user becomes admin to avoid a lockout. New users get
   the `limited` role.
 - `settings` is global (OpenCode key/model/base, default limits, cron, dialog
-  context depth). Personal style/schedule/notifications/retention live in
-  `user_settings`. Use `getGlobalSettings` for admin/OpenCode and
-  `getUserSettings` / `effectiveSettings` for personal screens and business
-  replies. `maxContextMessages` is admin-wide: `effectiveSettings` lets the
-  global value win over the legacy per-user column. The admin controls it in
-  **🛠 Общие настройки → 🧠 Контекст диалога** (`adminctx:*` callbacks).
+  context depth, reply reasoning/temperature). Personal style/schedule/
+  notifications/retention live in `user_settings`. Use `getGlobalSettings` for
+  admin/OpenCode and `getUserSettings` / `effectiveSettings` for personal
+  screens and business replies. `maxContextMessages` is admin-wide:
+  `effectiveSettings` lets the global value win over the legacy per-user column.
+  The admin controls context in **🛠 Общие настройки → 🧠 Контекст диалога**
+  (`adminctx:*` callbacks) and reasoning/temperature in
+  **🛠 Общие настройки → 🎛 AI-параметры** (`adminai:*` callbacks).
 - Data isolation is by `app_user_id` on `connections`, `chats`, `messages`,
   `ai_runs`, and `summaries`. Ordinary users may only access rows matching their
   `users.id`; admins may inspect any user. Never add an unscoped list/stat query
