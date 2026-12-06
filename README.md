@@ -158,30 +158,61 @@ GitHub Actions: catchup.yml
 Telegram Serverless: lib/catchup.js
 ```
 
-### Настройка
+### Пример текущего решения
 
-1. Запушьте проект в GitHub-репозиторий.
-2. В **Settings → Secrets and variables → Actions → Secrets** добавьте `TGCLOUD_TOKEN` — это CLI Access token из BotFather (bot → Serverless → CLI Access), **не** bot API token.
-3. При необходимости в **Variables** задайте `ADMIN_TELEGRAM_ID` — ваш числовой Telegram ID. Если не задавать, workflow использует ID `580918907`.
-4. Создайте fine-grained PAT:
-   - GitHub → **Settings → Developer settings → Personal access tokens → Fine-grained tokens**;
-   - Repository access: **Only select repositories** → `tg_secretary_bot`;
-   - Permissions → **Actions: Read and write** (больше ничего не нужно);
-   - срок действия — например, 1 год. Поставьте напоминание о продлении.
-5. Создайте бесплатный аккаунт на [cron-job.org](https://cron-job.org), включите email-уведомления о сбоях и создайте job:
+В этом проекте используется именно такая конфигурация:
 
-| Поле | Значение |
+| Компонент | Значение |
 |---|---|
-| URL | `https://api.github.com/repos/Crazy-Chicken/tg_secretary_bot/actions/workflows/catchup.yml/dispatches` |
-| Method | `POST` |
-| Schedule | каждый час в **:07** и **:37** UTC (то есть каждые 30 минут) |
-| Header | `Authorization: Bearer <fine-grained PAT>` |
-| Header | `Accept: application/vnd.github+json` |
-| Header | `X-GitHub-Api-Version: 2022-11-28` |
-| Header | `Content-Type: application/json` |
-| Body | `{"ref":"main"}` |
+| GitHub-репозиторий | `Crazy-Chicken/tg_secretary_bot`, ветка `main` |
+| Workflow | `.github/workflows/catchup.yml` |
+| Внешний планировщик | [cron-job.org](https://cron-job.org), job `Secretary catch-up` |
+| Расписание | **:07** и **:37 UTC**, то есть каждые 30 минут |
+| GitHub Secret | `TGCLOUD_TOKEN` — CLI Access token из BotFather |
+| GitHub Variable | `ADMIN_TELEGRAM_ID=580918907` |
+| GitHub PAT | fine-grained, только право **Actions: Read and write** |
+| Что запускается | `npx tgcloud run handlers/message /cron` |
+| Ожидаемый результат | `{ processed: N, results: [...] }`, где `N` — число обработанных чатов |
 
-Вместо ручного создания job можно выполнить готовый скрипт — он создаст job или обновит существующий с тем же названием:
+### Шаг 1. GitHub Secrets и Variables
+
+1. Откройте репозиторий на GitHub.
+2. **Settings → Secrets and variables → Actions → Secrets → New repository secret**:
+   - имя: `TGCLOUD_TOKEN`;
+   - значение: CLI Access token из BotFather → ваш бот → **Serverless → CLI Access**.
+   Это **не** bot API token из BotFather.
+3. Вкладка **Variables → New repository variable**:
+   - имя: `ADMIN_TELEGRAM_ID`;
+   - значение: ваш числовой Telegram ID. Его показывает команда `/id` в боте.
+   Если variable не задана, workflow использует `580918907`.
+4. Убедитесь, что GitHub Actions включены: вкладка **Actions** не показывает предупреждение о disabling.
+
+`TGCLOUD_TOKEN` нужен только workflow, чтобы выполнить `tgcloud run` в облаке. В код и в cron-job.org он не попадает.
+
+### Шаг 2. Fine-grained PAT для запуска workflow
+
+1. GitHub → **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
+2. **Token name**: например, `secretary-cron-dispatch`.
+3. **Resource owner**: `Crazy-Chicken`.
+4. **Repository access**: **Only select repositories** → `tg_secretary_bot`.
+5. **Permissions → Repository permissions**:
+   - **Actions: Read and write**;
+   - остальные права не нужны. `Metadata` GitHub добавит автоматически.
+6. **Expiration**: например, 1 год. Поставьте напоминание о продлении.
+7. Нажмите **Generate token** и сразу скопируйте значение — второй раз GitHub его не покажет.
+
+Не используйте classic PAT с полным `repo`, если достаточно fine-grained. PAT храните только в cron-job.org; не коммитьте его и не присылайте в чат.
+
+### Шаг 3. Аккаунт cron-job.org
+
+1. Зарегистрируйтесь на [cron-job.org](https://cron-job.org).
+2. Откройте **Console → Settings** и сгенерируйте **API key** — он понадобится для скрипта.
+3. Включите email-уведомления о сбоях: cron-job.org отключает job после 25 неудач подряд.
+4. Если включаете ограничение API-ключа по IP, запускайте скрипт с разрешённого IP.
+
+### Шаг 4. Создание job
+
+#### Вариант A: скриптом (рекомендуется)
 
 ```bash
 CRONJOB_API_KEY=<ключ из cron-job.org → Console → Settings> \
@@ -189,13 +220,69 @@ GITHUB_TOKEN=<fine-grained PAT> \
 node scripts/setup-cronjob.mjs
 ```
 
-6. Проверьте цепочку:
+Скрипт идемпотентный:
 
-```bash
-GITHUB_TOKEN=<fine-grained PAT> ./scripts/dispatch-catchup.sh
+- создаёт job `Secretary catch-up`, если его ещё нет;
+- обновляет существующий job с тем же названием (если job уже создан вручную, назовите его именно `Secretary catch-up`, иначе скрипт создаст второй);
+- ставит `POST`, нужные заголовки и тело `{"ref":"main"}`;
+- ставит расписание **:07** и **:37 UTC**;
+- включает сохранение ответов и уведомления о сбоях.
+
+Пример успешного вывода:
+
+```text
+✓ External cron created: Secretary catch-up (job 12345)
+  URL: https://api.github.com/repos/Crazy-Chicken/tg_secretary_bot/actions/workflows/catchup.yml/dispatches
+  Schedule: every hour at :07 and :37 UTC
+  Enabled: yes
+  Next run: 2026-12-06 18:07:00 UTC
 ```
 
-В GitHub Actions должен появиться запуск с event **workflow_dispatch**, а в логе шага `Trigger Serverless catch-up` — результат `/cron`.
+#### Вариант B: вручную в cron-job.org
+
+Создайте job со значениями:
+
+| Поле | Значение |
+|---|---|
+| Title | `Secretary catch-up` |
+| URL | `https://api.github.com/repos/Crazy-Chicken/tg_secretary_bot/actions/workflows/catchup.yml/dispatches` |
+| Method | `POST` |
+| Schedule | каждый час, минуты **7** и **37**, timezone **UTC** |
+| Header | `Authorization: Bearer <fine-grained PAT>` |
+| Header | `Accept: application/vnd.github+json` |
+| Header | `X-GitHub-Api-Version: 2022-11-28` |
+| Header | `Content-Type: application/json` |
+| Body | `{"ref":"main"}` |
+| Save responses | включить, чтобы видеть ответ GitHub |
+| Notifications | включить уведомления о failure/disable |
+
+`User-Agent` добавлять не нужно: cron-job.org не позволяет переопределять его, но отправляет свой.
+
+### Шаг 5. Проверка
+
+1. Запустите dispatch вручную:
+
+   ```bash
+   GITHUB_TOKEN=<fine-grained PAT> ./scripts/dispatch-catchup.sh
+   ```
+
+   Ожидаемый ответ: `HTTP 204` (в некоторых версиях GitHub API — `200`). Это значит, что GitHub принял запуск.
+
+2. Откройте **GitHub → Actions → Secretary catch-up**. Должен появиться run с event **workflow_dispatch**, а не `schedule`.
+3. В логе шага **Trigger Serverless catch-up** должна быть строка вида:
+   ```text
+   {processed:0,results:[]}
+   ```
+   `processed` может быть больше нуля, если есть просроченные паузы.
+4. Откройте job в cron-job.org → **History**. Там должен быть запрос с HTTP `204` или `200`.
+5. Дождитесь следующего слота **:07** или **:37 UTC** и убедитесь, что появился ещё один run.
+
+Если что-то не так:
+
+- **401/403** — PAT истёк, отозван или у него нет `Actions: write`.
+- **404** — неверный репозиторий/workflow или workflow ещё не на ветке `main`.
+- **Job disabled** — включите его в cron-job.org и проверьте email-уведомления.
+- **Run есть, но `tgcloud` падает** — проверьте GitHub Secret `TGCLOUD_TOKEN` и variable `ADMIN_TELEGRAM_ID`.
 
 ### Ограничения и страховки
 
