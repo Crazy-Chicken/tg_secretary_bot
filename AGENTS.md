@@ -30,6 +30,8 @@ The LLM is **OpenCode** only. The admin enters an OpenCode API key and picks a
 model in the bot's OpenCode screen; both are stored in the `settings` table, not
 in the repo. Go uses `https://opencode.ai/inference/go` and requires the
 `x-opencode-session` header (already implemented in `lib/opencode.js`).
+Transient OpenCode failures (network, 408/425/429/5xx) are retried up to 5
+attempts immediately; the runtime has no timers. 401/403/400 are not retried.
 
 ## Layout
 
