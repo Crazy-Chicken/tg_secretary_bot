@@ -87,7 +87,8 @@ Business-specific rules that bite:
 - `sender_business_bot` marks messages sent by a bot on behalf of the account.
   Do not skip all of them: in counter-correspondence another user's business
   bot is a valid sender. Allow a bot message only when the previous message in
-  the chat is a recent manual owner message; after our AI reply the chain stops.
+  the chat is a recent manual owner message; that counter-reply bypasses the
+  pause set by the owner's message. After our AI reply the chain stops.
   Owner messages have `from.id === connection.userId`; always skip those for AI
   replies. Direct bot messages (`from.is_bot` without `sender_business_bot`)
   are ignored.

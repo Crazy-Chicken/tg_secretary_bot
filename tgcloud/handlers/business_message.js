@@ -136,7 +136,8 @@ export default async function (message) {
   const afterRecentOwner =
     previous?.direction === 'owner' &&
     nowSec() - Number(previous.createdAt || 0) < 600;
-  if (fromBusinessBot && !afterRecentOwner) {
+  const counterReply = fromBusinessBot && afterRecentOwner;
+  if (fromBusinessBot && !counterReply) {
     await updateIncomingClassification(insertedId, {
       aiAction: 'skip',
       aiSummary: 'Встречный ответ бота: цепочка остановлена',
@@ -168,7 +169,9 @@ export default async function (message) {
   if (!chat.isEnabled) return;
 
   const now = nowSec();
-  if (Number(chat.pausedUntil || 0) > now) return;
+  // A bot-to-bot counter-reply is allowed even while the chat is paused after
+  // the owner's own message; that pause is for human conversations.
+  if (Number(chat.pausedUntil || 0) > now && !counterReply) return;
 
   if (!isWithinWorkHours(settings)) {
     await handleOffHours({ user, settings, connection, chat });
@@ -261,7 +264,11 @@ export default async function (message) {
   if (result.action === 'reply' && result.reply) {
     try {
       const freshChat = await getChatById(chat.id);
-      if (!freshChat || !freshChat.isEnabled || Number(freshChat.pausedUntil || 0) > nowSec()) {
+      if (
+        !freshChat ||
+        !freshChat.isEnabled ||
+        (!counterReply && Number(freshChat.pausedUntil || 0) > nowSec())
+      ) {
         return;
       }
 
