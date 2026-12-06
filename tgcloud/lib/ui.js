@@ -167,7 +167,7 @@ OpenCode: ${global.opencodeApiKey ? '✅ ключ сохранён' : '❌ кл�
 <i>Здесь только то, что влияет на всех пользователей.</i>`,
     keyboard: [
       [btn('👥 Пользователи', 'users:0'), btn('🌐 Общие лимиты', 'adminlimits:menu')],
-      [btn('⚙️ OpenCode', 'oc:menu')],
+      [btn('⚙️ OpenCode', 'oc:menu'), btn('▶️ Догнать паузы', 'admin:cron')],
       [btn('⬅️ К разделам', 'admin:home')],
     ],
   };

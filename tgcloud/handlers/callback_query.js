@@ -16,6 +16,7 @@ import {
   updateUserSettings,
 } from '../lib/settings.js';
 import { clearAdminState, setAdminState } from '../lib/adminstate.js';
+import { catchUpExpiredPauses } from '../lib/catchup.js';
 import * as D from '../lib/dialogs.js';
 import * as F from '../lib/flows.js';
 import * as ui from '../lib/ui.js';
@@ -137,6 +138,23 @@ async function route({ data, adminChatId, messageId, userId, user }) {
   }
 
   if (root === 'admin' && parts[1] === 'global') {
+    await F.sendAdminGlobalScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
+  if (root === 'admin' && parts[1] === 'cron') {
+    if (!admin) {
+      await sendHint(adminChatId, '⚠️ Недостаточно прав.');
+      return;
+    }
+    const res = await catchUpExpiredPauses({ limit: 5 });
+    const lines = (res.results || [])
+      .map((r) => `• ${esc(r.title || 'чат')} — ${r.ok ? 'ответ отправлен' : esc(r.reason || 'пропущено')}`)
+      .join('\n');
+    await sendHint(
+      adminChatId,
+      `▶️ <b>Догон пауз</b>\n\nОбработано: <b>${res.processed || 0}</b>${lines ? `\n\n${lines}` : ''}`,
+    );
     await F.sendAdminGlobalScreen({ adminChatId, messageId, edit, user });
     return;
   }
