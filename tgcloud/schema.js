@@ -1,10 +1,191 @@
-import { table, integer, text } from 'sdk/db';
+import {
+  table,
+  integer,
+  text,
+  boolean,
+  json,
+  index,
+  sql,
+} from 'sdk/db';
 
-// Your database tables go here as named exports. Deploying this file registers the
-// schema; applying the changes (a migration) updates the database.
+// Global bot settings. The table is a singleton: id = 1.
+export const settings = table('settings', {
+  id: integer('id').primaryKey(),
+  adminUserId: integer('admin_user_id'),
 
-// Uncomment to define your first table:
-// export const users = table('users', {
-//   id:   integer('id').primaryKey({ autoIncrement: true }),
-//   name: text('name').notNull(),
-// });
+  opencodeApiKey: text('opencode_api_key').default(''),
+  opencodeBaseUrl: text('opencode_base_url').default('https://opencode.ai/inference/go'),
+  opencodeModel: text('opencode_model').default('deepseek-v4.1-flash'),
+
+  aiEnabled: boolean('ai_enabled').default(true),
+
+  tone: text('tone').default('friendly'),
+  language: text('language').default('auto'),
+  replyLength: text('reply_length').default('medium'),
+  emoji: text('emoji').default('light'),
+  addressForm: text('address_form').default('auto'),
+  signature: text('signature').default(''),
+  instructions: text('instructions').default(''),
+  knowledge: text('knowledge').default(''),
+
+  pauseMinutes: integer('pause_minutes').default(60),
+  typingIndicator: boolean('typing_indicator').default(true),
+
+  workHoursEnabled: boolean('work_hours_enabled').default(false),
+  workStart: text('work_start').default('09:00'),
+  workEnd: text('work_end').default('18:00'),
+  workDays: text('work_days').default('1,2,3,4,5'),
+  timezone: text('timezone').default('Europe/Moscow'),
+  offHoursMode: text('off_hours_mode').default('skip'),
+  awayText: text('away_text').default('Сейчас нерабочее время. Отвечу в рабочие часы.'),
+
+  escalationEnabled: boolean('escalation_enabled').default(true),
+  notifyOnAiReply: boolean('notify_on_ai_reply').default(false),
+  notifyOnError: boolean('notify_on_error').default(true),
+  autoDigestEnabled: boolean('auto_digest_enabled').default(false),
+  autoRetryExpired: boolean('auto_retry_expired').default(true),
+  lastDigestAt: integer('last_digest_at').default(0),
+
+  retentionDays: integer('retention_days').default(90),
+  maxContextMessages: integer('max_context_messages').default(24),
+  maxAiRepliesPerChatPerDay: integer('max_ai_replies_per_chat_per_day').default(60),
+  maxAiCallsPerDay: integer('max_ai_calls_per_day').default(300),
+  lastCleanupAt: integer('last_cleanup_at').default(0),
+  lastLimitNoticeAt: integer('last_limit_notice_at').default(0),
+
+  lastError: text('last_error').default(''),
+  lastErrorAt: integer('last_error_at').default(0),
+
+  createdAt: integer('created_at').default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at').default(sql`(unixepoch())`),
+});
+
+// Business connections: one row per business_connection_id.
+export const connections = table('connections', {
+  id: text('id').primaryKey(),
+  userId: integer('user_id').notNull(),
+  userChatId: integer('user_chat_id').default(0),
+  ownerName: text('owner_name').default(''),
+  ownerUsername: text('owner_username').default(''),
+  isEnabled: boolean('is_enabled').default(false),
+  rights: json('rights'),
+  connectedAt: integer('connected_at').default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at').default(sql`(unixepoch())`),
+}, (t) => ({
+  userIdx: index('idx_connections_user').on(t.userId),
+}));
+
+// Chats the bot has seen through a business connection.
+export const chats = table('chats', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  chatKey: text('chat_key').notNull().unique(),
+  connectionId: text('connection_id').notNull(),
+  tgChatId: integer('tg_chat_id').notNull(),
+  title: text('title').default(''),
+  username: text('username').default(''),
+  firstName: text('first_name').default(''),
+  lastName: text('last_name').default(''),
+  chatType: text('chat_type').default('private'),
+
+  isEnabled: boolean('is_enabled').default(true),
+  pausedUntil: integer('paused_until').default(0),
+
+  lastIncomingAt: integer('last_incoming_at').default(0),
+  lastOutgoingAt: integer('last_outgoing_at').default(0),
+  lastOwnerAt: integer('last_owner_at').default(0),
+  lastAiAt: integer('last_ai_at').default(0),
+  lastAwayAt: integer('last_away_at').default(0),
+  lastMessageAt: integer('last_message_at').default(0),
+  lastMessageText: text('last_message_text').default(''),
+
+  incomingCount: integer('incoming_count').default(0),
+  outgoingCount: integer('outgoing_count').default(0),
+  aiCount: integer('ai_count').default(0),
+  unreadCount: integer('unread_count').default(0),
+
+  instructions: text('instructions').default(''),
+  createdAt: integer('created_at').default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at').default(sql`(unixepoch())`),
+}, (t) => ({
+  lastIdx: index('idx_chats_last').on(t.lastMessageAt),
+  connIdx: index('idx_chats_connection').on(t.connectionId),
+}));
+
+// Messages observed by the bot. direction: in | ai | owner.
+export const messages = table('messages', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  msgKey: text('msg_key').notNull().unique(),
+  connectionId: text('connection_id').notNull(),
+  chatId: integer('chat_id').notNull(),
+  tgChatId: integer('tg_chat_id').notNull(),
+  tgMessageId: integer('tg_message_id').notNull(),
+  direction: text('direction').notNull(),
+
+  text: text('text').default(''),
+  mediaType: text('media_type').default(''),
+  fromUserId: integer('from_user_id').default(0),
+  fromName: text('from_name').default(''),
+
+  aiAction: text('ai_action').default(''),
+  topic: text('topic').default(''),
+  sentiment: text('sentiment').default(''),
+  urgency: text('urgency').default(''),
+  aiSummary: text('ai_summary').default(''),
+  needsHuman: boolean('needs_human').default(false),
+
+  tokensIn: integer('tokens_in').default(0),
+  tokensOut: integer('tokens_out').default(0),
+  latencyMs: integer('latency_ms').default(0),
+  responseSec: integer('response_sec').default(0),
+
+  isDeleted: boolean('is_deleted').default(false),
+  createdAt: integer('created_at').default(sql`(unixepoch())`),
+}, (t) => ({
+  chatTimeIdx: index('idx_messages_chat_time').on(t.chatId, t.createdAt),
+  dirTimeIdx: index('idx_messages_direction_time').on(t.direction, t.createdAt),
+  createdIdx: index('idx_messages_created').on(t.createdAt),
+}));
+
+// One row per AI request: replies, summaries, tests.
+export const aiRuns = table('ai_runs', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  connectionId: text('connection_id').default(''),
+  chatId: integer('chat_id').default(0),
+  kind: text('kind').notNull(),
+  model: text('model').default(''),
+  tokensIn: integer('tokens_in').default(0),
+  tokensOut: integer('tokens_out').default(0),
+  latencyMs: integer('latency_ms').default(0),
+  ok: boolean('ok').default(true),
+  error: text('error').default(''),
+  createdAt: integer('created_at').default(sql`(unixepoch())`),
+}, (t) => ({
+  createdIdx: index('idx_ai_runs_created').on(t.createdAt),
+  kindIdx: index('idx_ai_runs_kind').on(t.kind),
+}));
+
+// Text-input state for the admin chat.
+export const adminStates = table('admin_states', {
+  userId: integer('user_id').primaryKey(),
+  action: text('action').notNull(),
+  data: json('data'),
+  updatedAt: integer('updated_at').default(sql`(unixepoch())`),
+});
+
+// Saved summaries, so the admin can return to the latest one.
+export const summaries = table('summaries', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  scope: text('scope').notNull(), // global | chat
+  chatId: integer('chat_id').default(0),
+  periodFrom: integer('period_from').default(0),
+  periodTo: integer('period_to').default(0),
+  periodLabel: text('period_label').default(''),
+  text: text('text').notNull(),
+  model: text('model').default(''),
+  messagesCount: integer('messages_count').default(0),
+  chatsCount: integer('chats_count').default(0),
+  createdAt: integer('created_at').default(sql`(unixepoch())`),
+}, (t) => ({
+  createdIdx: index('idx_summaries_created').on(t.createdAt),
+  chatIdx: index('idx_summaries_chat').on(t.chatId),
+}));

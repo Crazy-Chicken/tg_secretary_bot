@@ -1,0 +1,257 @@
+import { api } from 'sdk';
+import { APP } from '../lib/config.js';
+import { getSettings } from '../lib/settings.js';
+import {
+  checkReplyBudget,
+  getChatById,
+  getConnection,
+  getHistory,
+  hasMessage,
+  insertMessage,
+  maybeCleanup,
+  updateChat,
+  updateIncomingClassification,
+  upsertChatFromMessage,
+  upsertConnection,
+} from '../lib/dialogs.js';
+import { generateReply } from '../lib/ai.js';
+import { catchUpExpiredPauses } from '../lib/catchup.js';
+import { sendBusinessText } from '../lib/messaging.js';
+import {
+  maybeLimitNotice,
+  maybeNotifyError,
+  notifyAiReply,
+  notifyEscalation,
+} from '../lib/notify.js';
+import {
+  clip,
+  displayText,
+  isWithinWorkHours,
+  MEDIA_LABELS,
+  mediaType,
+  nowSec,
+  rawText,
+} from '../lib/util.js';
+
+async function refreshConnection(bcId) {
+  try {
+    const fresh = await api.getBusinessConnection({ business_connection_id: bcId });
+    await upsertConnection(fresh);
+    return getConnection(bcId);
+  } catch (e) {
+    console.warn('failed to refresh business connection', e?.description || e?.message || e);
+    return null;
+  }
+}
+
+async function handleOffHours({ settings, connection, chat }) {
+  if (settings.offHoursMode !== 'away' || !settings.awayText) return;
+  const now = nowSec();
+  if (Number(chat.lastAwayAt || 0) > now - APP.awayCooldownHours * 3600) return;
+  try {
+    await sendBusinessText({
+      connection,
+      chat,
+      settings,
+      text: settings.awayText,
+      kind: 'away',
+    });
+  } catch (e) {
+    console.warn('failed to send away message', e?.description || e?.message || e);
+  }
+}
+
+async function handleBusinessMessage(message) {
+  const bcId = message?.business_connection_id;
+  if (!bcId || !message?.chat) return;
+  if (message.sender_business_bot) return; // our own outgoing message
+  if (message.from?.is_bot) return;
+
+  let connection = await getConnection(bcId);
+  if (!connection || !connection.isEnabled || !connection.rights) {
+    connection = await refreshConnection(bcId);
+  }
+  if (!connection?.isEnabled) return;
+
+  const settings = await getSettings();
+  const isOwner = Boolean(message.from?.id && Number(message.from.id) === Number(connection.userId));
+  const direction = isOwner ? 'owner' : 'in';
+
+  const raw = rawText(message);
+  const media = mediaType(message);
+  if (!raw && !media) return;
+
+  const tgChatId = message.chat.id;
+  if (await hasMessage(connection.id, tgChatId, message.message_id)) return;
+
+  const chat = await upsertChatFromMessage(connection, message, direction, settings);
+  if (!chat) return;
+
+  const fromName =
+    [message.from?.first_name, message.from?.last_name].filter(Boolean).join(' ') ||
+    message.from?.username ||
+    '';
+  const storedText = raw || displayText(message);
+
+  const insertedId = await insertMessage({
+    connectionId: connection.id,
+    chatId: chat.id,
+    tgChatId,
+    tgMessageId: message.message_id,
+    direction,
+    text: clip(storedText, 4000),
+    media,
+    fromUserId: message.from?.id || 0,
+    fromName,
+    createdAt: message.date || nowSec(),
+  });
+  if (!insertedId) return;
+
+  // Owner wrote manually: the chat is paused for a while, no AI reply.
+  if (direction === 'owner') return;
+
+  await maybeCleanup(settings);
+
+  if (!settings.aiEnabled) return;
+  if (!connection.rights?.can_reply) return;
+  if (!chat.isEnabled) return;
+
+  const now = nowSec();
+  if (Number(chat.pausedUntil || 0) > now) return;
+
+  if (!isWithinWorkHours(settings)) {
+    await handleOffHours({ settings, connection, chat });
+    return;
+  }
+
+  const budget = await checkReplyBudget(settings, chat);
+  if (!budget.ok) {
+    await maybeLimitNotice(settings, budget.reason, chat);
+    return;
+  }
+
+  // Voice, photo, document, etc. without a caption: a human should look.
+  if (!raw) {
+    const label = MEDIA_LABELS[media] || 'вложение';
+    await updateIncomingClassification(insertedId, {
+      aiAction: 'escalate',
+      needsHuman: true,
+      aiSummary: `Вложение без текста: ${label}`,
+    });
+    if (settings.escalationEnabled) {
+      await notifyEscalation({
+        settings,
+        chat,
+        text: `Клиент отправил ${label} без текста.`,
+        reason: 'Вложение без текста — нужно посмотреть',
+        fromName,
+      });
+    }
+    return;
+  }
+
+  const history = await getHistory(chat.id, settings.maxContextMessages || APP.maxContextMessages);
+  const incoming = {
+    id: insertedId,
+    direction: 'in',
+    text: storedText,
+    fromName,
+    createdAt: message.date || nowSec(),
+  };
+
+  let result;
+  try {
+    result = await generateReply({
+      settings,
+      connection,
+      chat,
+      incoming,
+      history,
+    });
+  } catch (e) {
+    await maybeNotifyError(settings, e, chat);
+    return;
+  }
+
+  await updateIncomingClassification(insertedId, {
+    aiAction: result.action,
+    topic: result.topic,
+    sentiment: result.sentiment,
+    urgency: result.urgency,
+    aiSummary: result.aiSummary,
+    needsHuman: result.needsHuman,
+    tokensIn: result.usage?.in || 0,
+    tokensOut: result.usage?.out || 0,
+    latencyMs: result.latencyMs,
+  });
+
+  if (result.action === 'skip') return;
+
+  if (result.action === 'escalate' || result.needsHuman) {
+    await notifyEscalation({
+      settings,
+      chat,
+      text: `Клиент: ${storedText}\n\nРешение AI: ${result.reason || result.aiSummary || 'нужен ответ владельца'}`,
+      reason: result.reason || result.aiSummary || 'AI не уверен',
+      fromName,
+    });
+    if (result.action === 'escalate') return;
+  }
+
+  if (result.action === 'reply' && result.reply) {
+    try {
+      const freshChat = await getChatById(chat.id);
+      if (!freshChat || !freshChat.isEnabled || Number(freshChat.pausedUntil || 0) > nowSec()) {
+        return;
+      }
+
+      if (settings.typingIndicator) {
+        try {
+          await api.sendChatAction({
+            chat_id: chat.tgChatId,
+            business_connection_id: connection.id,
+            action: 'typing',
+          });
+        } catch {
+          // Typing indicators are cosmetic.
+        }
+      }
+
+      await sendBusinessText({
+        connection,
+        chat,
+        settings,
+        text: result.reply,
+        kind: 'ai',
+        responseSec: Math.max(0, nowSec() - Number(message.date || now)),
+        tokensIn: result.usage?.in || 0,
+        tokensOut: result.usage?.out || 0,
+        latencyMs: result.latencyMs,
+        aiAction: result.action,
+        answeredMessageId: insertedId,
+      });
+
+      if (result.needsHuman) {
+        // AI sent a holding reply, but the chat still needs a human follow-up.
+        const after = await getChatById(chat.id);
+        await updateChat(chat.id, {
+          unreadCount: Math.max(1, Number(after?.unreadCount || 0)),
+        });
+      }
+
+      await notifyAiReply(settings, chat, result.reply);
+    } catch (e) {
+      await maybeNotifyError(settings, e, chat);
+    }
+  }
+}
+
+export default async function (message) {
+  try {
+    await handleBusinessMessage(message);
+  } finally {
+    // No cron on Serverless: use any incoming business message as a wake-up
+    // to process one chat whose pause has expired.
+    await catchUpExpiredPauses({ limit: 1 }).catch(() => {});
+  }
+}

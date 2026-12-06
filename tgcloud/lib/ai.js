@@ -1,0 +1,276 @@
+import { APP } from './config.js';
+import {
+  buildAskMessages,
+  buildReplyMessages,
+  buildSummaryMessages,
+} from './prompts.js';
+import {
+  buildSummaryContext,
+  recordAiRun,
+  saveSummary,
+} from './dialogs.js';
+import {
+  chat,
+  sessionFor,
+  testConnection,
+} from './opencode.js';
+import { clip, parseJsonLoose, periodRange } from './util.js';
+
+function normalizeAction(value, reply) {
+  const action = String(value || '').toLowerCase();
+  if (['reply', 'skip', 'escalate'].includes(action)) return action;
+  return reply ? 'reply' : 'skip';
+}
+
+export async function generateReply({ settings, connection, chat: chatRow, incoming, history }) {
+  const started = Date.now();
+  let result;
+  try {
+    result = await chat(settings, {
+      messages: buildReplyMessages({
+        settings,
+        connection,
+        chat: chatRow,
+        history,
+        incoming,
+      }),
+      temperature: 0.35,
+      maxTokens: 900,
+      sessionId: sessionFor('chat', chatRow.id),
+    });
+  } catch (e) {
+    await recordAiRun({
+      connectionId: connection?.id,
+      chatId: chatRow?.id,
+      kind: 'reply',
+      model: settings.opencodeModel,
+      latencyMs: Date.now() - started,
+      ok: false,
+      error: e?.message || String(e),
+    });
+    throw e;
+  }
+
+  const latencyMs = Date.now() - started;
+  const parsed = parseJsonLoose(result.text);
+  let reply = clip(String(parsed?.reply || '').trim(), APP.maxReplyChars);
+  if (reply === 'null' || reply === 'undefined') reply = '';
+  let action = normalizeAction(parsed?.action, reply);
+
+  // If the model ignored JSON mode and wrote a normal answer, use it as a reply.
+  if (!parsed) {
+    const raw = result.text.trim();
+    if (raw && !raw.startsWith('{') && !raw.startsWith('```')) {
+      reply = clip(raw, APP.maxReplyChars);
+      action = 'reply';
+    }
+  }
+
+  if (action === 'reply' && !reply) action = 'skip';
+  if (action !== 'reply') reply = '';
+
+  const needsHuman =
+    parsed?.needs_human === true ||
+    parsed?.needs_human === 1 ||
+    String(parsed?.needs_human || '').toLowerCase() === 'true' ||
+    action === 'escalate';
+  const topic = clip(String(parsed?.topic || 'другое').trim() || 'другое', 60);
+  const sentimentRaw = String(parsed?.sentiment || '').toLowerCase();
+  const urgencyRaw = String(parsed?.urgency || '').toLowerCase();
+  const sentiment = ['positive', 'neutral', 'negative'].includes(sentimentRaw)
+    ? sentimentRaw
+    : 'neutral';
+  const urgency = ['low', 'normal', 'high'].includes(urgencyRaw)
+    ? urgencyRaw
+    : 'normal';
+  const reason = clip(String(parsed?.reason || '').trim(), 400);
+  const aiSummary = clip(String(parsed?.summary || parsed?.reason || '').trim(), 400);
+
+  await recordAiRun({
+    connectionId: connection?.id,
+    chatId: chatRow?.id,
+    kind: 'reply',
+    model: result.model,
+    tokensIn: result.usage?.in || 0,
+    tokensOut: result.usage?.out || 0,
+    latencyMs,
+    ok: true,
+  });
+
+  return {
+    action,
+    reply,
+    needsHuman,
+    reason,
+    topic,
+    sentiment,
+    urgency,
+    aiSummary,
+    usage: result.usage,
+    model: result.model,
+    latencyMs,
+    rawText: result.text,
+  };
+}
+
+export async function summarize({ settings, scope = 'global', chat: chatRow = null, period = '24h' }) {
+  const range = periodRange(period);
+  const effectiveScope = scope === 'chat' && chatRow ? 'chat' : 'global';
+  const context = await buildSummaryContext({
+    chatId: effectiveScope === 'chat' ? chatRow.id : 0,
+    from: range.from,
+    to: range.to,
+    limitChats: 15,
+    perChat: 15,
+    maxChars: 18000,
+    timezone: settings.timezone,
+  });
+
+  if (!context.messagesCount) {
+    return {
+      empty: true,
+      text: '',
+      periodLabel: range.label,
+      chatsCount: 0,
+      messagesCount: 0,
+      model: settings.opencodeModel,
+    };
+  }
+
+  const started = Date.now();
+  let result;
+  try {
+    result = await chat(settings, {
+      messages: buildSummaryMessages({
+        settings,
+        periodLabel: range.label,
+        context,
+        scope: effectiveScope,
+        chat: chatRow,
+      }),
+      temperature: 0.2,
+      maxTokens: 1400,
+      sessionId: sessionFor('summary', effectiveScope === 'chat' ? chatRow.id : 'global'),
+    });
+  } catch (e) {
+    await recordAiRun({
+      connectionId: chatRow?.connectionId || '',
+      chatId: chatRow?.id || 0,
+      kind: 'summary',
+      model: settings.opencodeModel,
+      latencyMs: Date.now() - started,
+      ok: false,
+      error: e?.message || String(e),
+    });
+    throw e;
+  }
+
+  const text = clip(result.text.trim(), APP.maxSummaryChars);
+  await saveSummary({
+    scope: effectiveScope,
+    chatId: effectiveScope === 'chat' ? chatRow.id : 0,
+    from: range.from,
+    to: range.to,
+    periodLabel: range.label,
+    text,
+    model: result.model,
+    messagesCount: context.messagesCount,
+    chatsCount: context.chatsCount,
+  });
+  await recordAiRun({
+    connectionId: chatRow?.connectionId || '',
+    chatId: chatRow?.id || 0,
+    kind: 'summary',
+    model: result.model,
+    tokensIn: result.usage?.in || 0,
+    tokensOut: result.usage?.out || 0,
+    latencyMs: Date.now() - started,
+    ok: true,
+  });
+
+  return {
+    empty: false,
+    text,
+    periodLabel: range.label,
+    chatsCount: context.chatsCount,
+    messagesCount: context.messagesCount,
+    model: result.model,
+    usage: result.usage,
+  };
+}
+
+export async function askAboutDialogs({ settings, question }) {
+  const range = periodRange('7d');
+  const context = await buildSummaryContext({
+    from: range.from,
+    to: range.to,
+    limitChats: 12,
+    perChat: 12,
+    maxChars: 16000,
+    timezone: settings.timezone,
+  });
+  if (!context.messagesCount) {
+    return { empty: true, text: 'За последние 7 дней сообщений нет.' };
+  }
+
+  const started = Date.now();
+  let result;
+  try {
+    result = await chat(settings, {
+      messages: buildAskMessages({ context, question: clip(question, 1500) }),
+      temperature: 0.2,
+      maxTokens: 1000,
+      sessionId: sessionFor('ask', 'admin'),
+    });
+  } catch (e) {
+    await recordAiRun({
+      kind: 'ask',
+      model: settings.opencodeModel,
+      latencyMs: Date.now() - started,
+      ok: false,
+      error: e?.message || String(e),
+    });
+    throw e;
+  }
+
+  await recordAiRun({
+    kind: 'ask',
+    model: result.model,
+    tokensIn: result.usage?.in || 0,
+    tokensOut: result.usage?.out || 0,
+    latencyMs: Date.now() - started,
+    ok: true,
+  });
+
+  return {
+    empty: false,
+    text: clip(result.text.trim(), APP.maxSummaryChars),
+    model: result.model,
+    usage: result.usage,
+  };
+}
+
+export async function runConnectionTest(settings) {
+  const started = Date.now();
+  try {
+    const result = await testConnection(settings);
+    await recordAiRun({
+      kind: 'test',
+      model: result.model,
+      tokensIn: result.usage?.in || 0,
+      tokensOut: result.usage?.out || 0,
+      latencyMs: result.latencyMs,
+      ok: true,
+    });
+    return { ok: true, ...result };
+  } catch (e) {
+    await recordAiRun({
+      kind: 'test',
+      model: settings.opencodeModel,
+      latencyMs: Date.now() - started,
+      ok: false,
+      error: e?.message || String(e),
+    });
+    throw e;
+  }
+}

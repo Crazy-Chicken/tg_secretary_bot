@@ -1,0 +1,50 @@
+name: Secretary catch-up
+
+on:
+  schedule:
+    # GitHub Actions can delay scheduled jobs by several minutes.
+    # 30 minutes keeps private-repo minutes under the free monthly quota.
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: secretary-catchup
+  cancel-in-progress: false
+
+jobs:
+  catchup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Trigger Serverless catch-up
+        env:
+          TGCLOUD_TOKEN: ${{ secrets.TGCLOUD_TOKEN }}
+          # Fallback = the current admin of this project. Override it with the
+          # ADMIN_TELEGRAM_ID repository variable if the admin changes.
+          ADMIN_TELEGRAM_ID: ${{ vars.ADMIN_TELEGRAM_ID || '580918907' }}
+        run: |
+          if [ -z "$TGCLOUD_TOKEN" ]; then
+            echo "::error::Add the TGCLOUD_TOKEN repository secret (BotFather -> your bot -> Serverless -> CLI Access)."
+            exit 1
+          fi
+          if ! [[ "$ADMIN_TELEGRAM_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::Set the ADMIN_TELEGRAM_ID repository variable to your numeric Telegram user ID."
+            exit 1
+          fi
+          PAYLOAD=$(printf '{"message_id":1,"date":%s,"chat":{"id":%s,"type":"private"},"from":{"id":%s,"first_name":"Cron"},"text":"/cron"}' "$(date +%s)" "$ADMIN_TELEGRAM_ID" "$ADMIN_TELEGRAM_ID")
+          npx tgcloud run handlers/message "$PAYLOAD"

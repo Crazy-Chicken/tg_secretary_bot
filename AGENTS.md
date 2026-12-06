@@ -7,14 +7,24 @@ and true. For the full SDK reference (db, Bot API, fetch), see
 
 ## What this project is
 
-A **Telegram Mini App bot** running on Telegram's serverless platform. You write
-JavaScript modules (database schema, shared library code, update handlers); the
-platform runs them in a V8 isolate. The `tgcloud` CLI syncs this local project
-with the bot's cloud environment — think `wrangler`/`vercel` + `drizzle-kit`.
+An **AI secretary for Telegram Business**, running on Telegram Serverless. The
+bot connects to a Telegram Business account through **Chat Automation**
+(Secretary Mode), reads `business_message` updates, replies on behalf of the
+account with `business_connection_id`, and provides an admin panel in its own
+private chat: style, knowledge base, working hours, chats, stats, summaries,
+escalations, and OpenCode settings.
 
-There is no server to run locally and no `node_modules` to import from at runtime:
-the only things available inside a module are the platform SDK and other modules
-in this project.
+You write JavaScript modules (database schema, shared library code, update
+handlers); the platform runs them in a V8 isolate. The `tgcloud` CLI syncs this
+local project with the bot's cloud environment — think `wrangler`/`vercel` +
+`drizzle-kit`. There is no server to run locally and no `node_modules` to import
+from at runtime: the only things available inside a module are the platform SDK
+and other modules in this project.
+
+The LLM is **OpenCode** only. The admin enters an OpenCode API key and picks a
+model in the bot's OpenCode screen; both are stored in the `settings` table, not
+in the repo. Go uses `https://opencode.ai/inference/go` and requires the
+`x-opencode-session` header (already implemented in `lib/opencode.js`).
 
 ## Layout
 
@@ -25,11 +35,64 @@ project root is yours (a mini-app front-end, config, docs).
 |-----------------------|-------------------------------------------------------------------|
 | `tgcloud/schema.js`   | Database schema — tables as **named exports**. One file.          |
 | `tgcloud/lib/`        | Shared modules. Subdirectories allowed (`lib/internal/util.js`).  |
-| `tgcloud/handlers/`   | Update handlers, **one level only**. Names match Telegram Bot API update types (`message`, `callback_query`, …). |
-| `tgcloud/endpoints/`  | Functions the Mini App calls (`POST /api/<name>`), **one level only**. |
-| `tgcloud.jsonc`       | Project config. Its `"static"` block names the build folder hosted as the Mini App. |
+| `tgcloud/handlers/`   | Update handlers, **one level only**. Names match Telegram Bot API update types (`message`, `callback_query`, `business_message`, …). |
+| `tgcloud/endpoints/`  | Mini App endpoints (unused here), **one level only**.             |
+| `tgcloud.jsonc`       | Project config. No static Mini App is deployed in this project.   |
 | `docs/`               | Reference docs (this project's, for you). Not deployed.           |
 | `.tgcloud/`           | CLI state (credentials, snapshot, cached layout). **Never edit or read from here** — it's gitignored machine state. |
+
+Business handlers in this project:
+
+| File | Handles |
+|---|---|
+| `handlers/message.js` | Admin panel in the bot's private chat; commands and text-input flows. |
+| `handlers/callback_query.js` | Inline buttons in the admin chat. |
+| `handlers/business_connection.js` | Connect/disconnect/edit of a business account. |
+| `handlers/business_message.js` | Incoming and owner messages in business chats; AI reply pipeline. |
+| `handlers/edited_business_message.js` | Edits of already stored messages. |
+| `handlers/deleted_business_messages.js` | Deletions of stored messages. |
+
+Key lib modules:
+
+| Module | Responsibility |
+|---|---|
+| `lib/settings.js` | Singleton settings row and admin claim. |
+| `lib/dialogs.js` | Connections, chats, messages, stats, summaries, AI runs. |
+| `lib/opencode.js` | OpenCode chat/models/usage API, session header, base URL. |
+| `lib/prompts.js` | Reply/summary/ask prompts. |
+| `lib/ai.js` | Reply generation, summaries, Q&A, connection test. |
+| `lib/retry.js` | Retry the latest unanswered incoming after unpausing or via "Ответить на непрочитанное". |
+| `lib/catchup.js` | Opportunistic catch-up of expired pauses. Runs on `/start`, menu/chats, new messages, and the `/cron` command. |
+| `lib/messaging.js` | Send on behalf of the business account and persist the message. |
+| `lib/notify.js` | Escalations, error/limit notifications. |
+| `lib/flows.js` | Admin screens and summary/ask/test flows. |
+| `lib/ui.js` | HTML texts and inline keyboards. |
+| `lib/screens.js` | Send/edit screens with HTML and fallback. |
+| `lib/adminstate.js` | Pending text-input state for the admin. |
+
+Business-specific rules that bite:
+
+- A business update's `business_connection_id` must be passed to every send
+  method (`sendMessage`, `sendChatAction`, …). `chat_id` is the customer chat.
+- Only private chats with an incoming message in the last 24 hours are eligible
+  when `rights.can_reply` is true. The bot cannot initiate a business chat.
+- `sender_business_bot` marks messages sent by a bot on behalf of the account.
+  The handler must skip those to avoid loops; owner messages have
+  `from.id === connection.userId`.
+- Telegram does **not** backfill chat history. Stats and summaries only cover
+  messages observed after the connection was created.
+- Inline callback buttons do not work inside business chats; the admin panel is
+  in the bot's own private chat.
+- There is no cron on Serverless. The optional "auto digest" runs on `/start`
+  when 24 hours have passed; everything else is on-demand or event-driven.
+  `.github/workflows/catchup.yml` uses a GitHub Actions schedule to run the
+  admin-only `/cron` command via `tgcloud run` with `TGCLOUD_TOKEN`. `/cron`
+  silently calls `lib/catchup.js` to process expired pauses. No public endpoint
+  and no bot token in GitHub are needed.
+- The owner of the first Telegram Business connection becomes admin. This is
+  deliberate: `allowFirstUserClaim` defaults to false, so a random user who
+  finds the bot cannot claim it. Set `APP.adminTelegramId` in `lib/config.js`
+  to pin one account.
 
 Only `.js` files under `tgcloud/` (`schema.js`, `lib/`, `handlers/`, `endpoints/`) are deployed
 as code, plus — when `tgcloud.jsonc` names one — the front-end's build folder as
