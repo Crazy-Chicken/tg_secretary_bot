@@ -4,6 +4,7 @@ import {
   settings as settingsTable,
   userSettings as userSettingsTable,
 } from '../schema.js';
+import { APP } from './config.js';
 import { nowSec } from './util.js';
 
 const SETTINGS_ID = 1;
@@ -116,5 +117,10 @@ export async function effectiveSettings(userId) {
     opencodeModel: global.opencodeModel,
     aiEnabled: Boolean(global.aiEnabled && personal.aiEnabled),
     globalAiEnabled: Boolean(global.aiEnabled),
+    // Context depth is an admin-wide setting. The per-user column is kept for
+    // backwards compatibility, but the global value wins.
+    maxContextMessages: Number(
+      global.maxContextMessages ?? personal.maxContextMessages ?? APP.maxContextMessages,
+    ),
   };
 }

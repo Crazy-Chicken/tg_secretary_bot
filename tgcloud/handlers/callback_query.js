@@ -142,6 +142,17 @@ async function route({ data, adminChatId, messageId, userId, user }) {
     return;
   }
 
+  if (root === 'adminctx' && admin) {
+    if (parts[1] === 'set') {
+      const value = Number(parts[2]);
+      if ((APP.contextMessageOptions || []).includes(value)) {
+        await updateGlobalSettings({ maxContextMessages: value });
+      }
+    }
+    await F.sendAdminContextScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
   if (root === 'admin' && parts[1] === 'cron') {
     if (!admin) {
       await sendHint(adminChatId, '⚠️ Недостаточно прав.');

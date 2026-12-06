@@ -63,7 +63,7 @@ Key lib modules:
 
 | Module | Responsibility |
 |---|---|
-| `lib/settings.js` | Global settings (OpenCode, defaults, cron) and per-user settings. |
+| `lib/settings.js` | Global settings (OpenCode, defaults, cron, context depth) and per-user settings. |
 | `lib/users.js` | Users, roles, blocks, per-user/default limits, usage and spend. |
 | `lib/dialogs.js` | Connections, chats, messages, stats, summaries, AI runs (all scoped by `appUserId`). |
 | `lib/opencode.js` | OpenCode chat/models/usage API, session header, base URL. |
@@ -106,10 +106,13 @@ Business-specific rules that bite:
   or `APP.adminTelegramId` in `lib/config.js`. If neither is set and there are
   no users yet, the first user becomes admin to avoid a lockout. New users get
   the `limited` role.
-- `settings` is global (OpenCode key/model/base, default limits, cron). Personal
-  style/schedule/notifications/retention live in `user_settings`. Use
-  `getGlobalSettings` for admin/OpenCode and `getUserSettings` / `effectiveSettings`
-  for personal screens and business replies.
+- `settings` is global (OpenCode key/model/base, default limits, cron, dialog
+  context depth). Personal style/schedule/notifications/retention live in
+  `user_settings`. Use `getGlobalSettings` for admin/OpenCode and
+  `getUserSettings` / `effectiveSettings` for personal screens and business
+  replies. `maxContextMessages` is admin-wide: `effectiveSettings` lets the
+  global value win over the legacy per-user column. The admin controls it in
+  **🛠 Общие настройки → 🧠 Контекст диалога** (`adminctx:*` callbacks).
 - Data isolation is by `app_user_id` on `connections`, `chats`, `messages`,
   `ai_runs`, and `summaries`. Ordinary users may only access rows matching their
   `users.id`; admins may inspect any user. Never add an unscoped list/stat query

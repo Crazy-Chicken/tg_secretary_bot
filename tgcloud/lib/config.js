@@ -27,6 +27,8 @@ export const APP = {
   sessionPrefix: 'ses_secretary_',
 
   maxContextMessages: 24,
+  // Admin-selectable depth of the dialog history sent to the model.
+  contextMessageOptions: [12, 24, 48, 96],
   maxReplyChars: 3300,
   maxSummaryChars: 3200,
   maxKnowledgeChars: 3500,

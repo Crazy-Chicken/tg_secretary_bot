@@ -163,12 +163,33 @@ OpenCode: ${global.opencodeApiKey ? '✅ ключ сохранён' : '❌ кл�
 Модель: <code>${esc(global.opencodeModel || '—')}</code>
 Глобальный AI: <b>${global.aiEnabled ? 'включён' : 'выключен'}</b>
 Догон пауз: <b>${global.autoRetryExpired ? 'включён' : 'выключен'}</b>
+Контекст диалога: <b>${num(global.maxContextMessages || APP.maxContextMessages)}</b> сообщений
 
 <i>Здесь только то, что влияет на всех пользователей.</i>`,
     keyboard: [
       [btn('👥 Пользователи', 'users:0'), btn('🌐 Общие лимиты', 'adminlimits:menu')],
-      [btn('⚙️ OpenCode', 'oc:menu'), btn('▶️ Догнать паузы', 'admin:cron')],
+      [btn('⚙️ OpenCode', 'oc:menu'), btn('🧠 Контекст диалога', 'adminctx:menu')],
+      [btn('▶️ Догнать паузы', 'admin:cron')],
       [btn('⬅️ К разделам', 'admin:home')],
+    ],
+  };
+}
+
+export function adminContextScreen({ global }) {
+  const current = Number(global.maxContextMessages || APP.maxContextMessages);
+  const options = APP.contextMessageOptions || [12, 24, 48, 96];
+  return {
+    text: `<b>🧠 Контекст диалога</b>
+
+Сообщений в контексте: <b>${num(current)}</b>
+
+AI получает последние <b>${num(current)}</b> сообщений чата перед генерацией ответа. Больше контекста — точнее ответы, но выше расход токенов.
+
+<i>Настройка общая для всех пользователей. Рекомендуется 24–48 сообщений.</i>`,
+    keyboard: [
+      options.slice(0, 2).map((value) => btn(`${check(current === value)}${value}`, `adminctx:set:${value}`)),
+      options.slice(2).map((value) => btn(`${check(current === value)}${value}`, `adminctx:set:${value}`)),
+      back('admin:global', '⬅️ К общим настройкам'),
     ],
   };
 }
