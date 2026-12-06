@@ -1,15 +1,9 @@
 name: Secretary catch-up
 
 on:
-  schedule:
-    # Avoid the top of the hour: GitHub drops/delays many jobs there.
-    # Changing this cron also re-registers a schedule that stopped firing.
-    - cron: '7,37 * * * *'
-  # Runs when this workflow changes, so a setup change can be verified
-  # immediately without waiting for the next schedule slot.
-  push:
-    paths:
-      - '.github/workflows/catchup.yml'
+  # GitHub's own schedule trigger is best-effort and can be delayed for hours
+  # or dropped entirely. This workflow is started by an external scheduler
+  # (cron-job.org) through the workflow_dispatch API instead.
   workflow_dispatch:
 
 permissions:
@@ -51,5 +45,8 @@ jobs:
             echo "::error::Set the ADMIN_TELEGRAM_ID repository variable to your numeric Telegram user ID."
             exit 1
           fi
-          PAYLOAD=$(printf '{"message_id":1,"date":%s,"chat":{"id":%s,"type":"private"},"from":{"id":%s,"first_name":"Cron"},"text":"/cron"}' "$(date +%s)" "$ADMIN_TELEGRAM_ID" "$ADMIN_TELEGRAM_ID")
+          # Do not send first_name/last_name: ensureUser() updates the profile
+          # from the payload, and a synthetic "Cron" name would overwrite the
+          # admin's real Telegram name on every run.
+          PAYLOAD=$(printf '{"message_id":1,"date":%s,"chat":{"id":%s,"type":"private"},"from":{"id":%s},"text":"/cron"}' "$(date +%s)" "$ADMIN_TELEGRAM_ID" "$ADMIN_TELEGRAM_ID")
           npx tgcloud run handlers/message "$PAYLOAD"

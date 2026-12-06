@@ -6,9 +6,10 @@ import { getUserById } from './users.js';
 import { clip, esc } from './util.js';
 
 // There is no cron on Telegram Serverless. This is the scheduled catch-up used
-// by the admin-only /cron command from GitHub Actions. It processes chats
-// whose pause has already expired and that still have an unanswered incoming
-// message. It does not run on every user action.
+// by the admin-only /cron command, which an external cron starts through
+// GitHub Actions. The admin button can also run it manually in an emergency.
+// It processes chats whose pause has already expired and that still have an
+// unanswered incoming message. It never runs on every user action.
 export async function catchUpExpiredPauses({ limit = 2 } = {}) {
   const global = await getGlobalSettings();
   if (!global.autoRetryExpired) return { processed: 0, results: [] };

@@ -381,6 +381,8 @@ export default async function (message) {
       await sendHint(adminChatId, '⚠️ Недостаточно прав.');
       return;
     }
+    // Entry point for the external cron (GitHub Actions). The admin button
+    // calls the same function for an emergency manual catch-up.
     return catchUpExpiredPauses({ limit: 5 });
   }
 
@@ -402,12 +404,6 @@ export default async function (message) {
     }
 
     await F.sendHomeScreen({ adminChatId, user });
-
-    // GitHub's schedule trigger is best-effort and may not fire for this repo.
-    // When the admin opens the bot, do one cheap catch-up pass as a fallback.
-    if (admin && !deep) {
-      await catchUpExpiredPauses({ limit: 2 }).catch(() => {});
-    }
 
     if (
       !deep &&
