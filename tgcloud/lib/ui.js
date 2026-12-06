@@ -482,7 +482,7 @@ export function notificationsScreen(s) {
 
 Пауза после вашего ответа: <b>${s.pauseMinutes ? `${s.pauseMinutes} мин` : 'выключена'}</b>
 
-<i>Когда вы отвечаете в чате вручную, AI замолкает на это время. После окончания паузы зависшее сообщение обработает cron из GitHub Actions или кнопка «Ответить на непрочитанное». Эскалации приходят, когда AI не уверен, вопрос требует владельца или клиент прислал вложение без текста.</i>`,
+<i>Когда вы отвечаете в чате вручную, AI замолкает на это время. После окончания паузы зависшее сообщение обработает внешний cron (GitHub Actions) или кнопка «Ответить на непрочитанное». Эскалации приходят, когда AI не уверен, вопрос требует владельца или клиент прислал вложение без текста.</i>`,
     keyboard: [
       [btn(`Эскалации: ${s.escalationEnabled ? 'вкл' : 'выкл'}`, 'notif:esc'), btn(`AI-ответы: ${s.notifyOnAiReply ? 'вкл' : 'выкл'}`, 'notif:reply')],
       [btn(`Ошибки: ${s.notifyOnError ? 'вкл' : 'выкл'}`, 'notif:error'), btn(`Автосводка: ${s.autoDigestEnabled ? 'вкл' : 'выкл'}`, 'notif:digest')],
@@ -537,7 +537,7 @@ export function globalLimitsScreen(g) {
 
 Глобальный AI: <b>${g.aiEnabled ? 'включён' : 'выключен'}</b>
 Догон просроченных пауз: <b>${g.autoRetryExpired ? 'включён' : 'выключен'}</b>
-<i>Догон выполняется cron из GitHub Actions раз в 30 минут. Глобальное выключение AI останавливает ответы у всех пользователей.</i>`,
+<i>Догон выполняется внешним cron (GitHub Actions) раз в 30 минут. Глобальное выключение AI останавливает ответы у всех пользователей.</i>`,
     keyboard: [
       [btn(`${check(g.defaultDailyRequestLimit === 50)}50`, 'adminlim:dreq:50'), btn(`${check(g.defaultDailyRequestLimit === 100)}100`, 'adminlim:dreq:100'), btn(`${check(g.defaultDailyRequestLimit === 500)}500`, 'adminlim:dreq:500'), btn(`${check(g.defaultDailyRequestLimit === -1)}∞`, 'adminlim:dreq:-1')],
       [btn(`${check(g.defaultMonthlyRequestLimit === 500)}500`, 'adminlim:mreq:500'), btn(`${check(g.defaultMonthlyRequestLimit === 2000)}2000`, 'adminlim:mreq:2000'), btn(`${check(g.defaultMonthlyRequestLimit === 10000)}10000`, 'adminlim:mreq:10000'), btn(`${check(g.defaultMonthlyRequestLimit === -1)}∞`, 'adminlim:mreq:-1')],
