@@ -62,7 +62,7 @@ Key lib modules:
 | `lib/prompts.js` | Reply/summary/ask prompts. |
 | `lib/ai.js` | Reply generation, summaries, Q&A, connection test. |
 | `lib/retry.js` | Retry the latest unanswered incoming after unpausing or via "Ответить на непрочитанное". |
-| `lib/catchup.js` | Opportunistic catch-up of expired pauses. Runs on `/start`, menu/chats, new messages, and the `/cron` command. |
+| `lib/catchup.js` | Scheduled catch-up of expired pauses. Runs only through the admin `/cron` command (GitHub Actions), not on every user action. |
 | `lib/messaging.js` | Send on behalf of the business account and persist the message. |
 | `lib/notify.js` | Escalations, error/limit notifications. |
 | `lib/flows.js` | Admin screens and summary/ask/test flows. |
@@ -85,10 +85,11 @@ Business-specific rules that bite:
   in the bot's own private chat.
 - There is no cron on Serverless. The optional "auto digest" runs on `/start`
   when 24 hours have passed; everything else is on-demand or event-driven.
-  `.github/workflows/catchup.yml` uses a GitHub Actions schedule to run the
-  admin-only `/cron` command via `tgcloud run` with `TGCLOUD_TOKEN`. `/cron`
-  silently calls `lib/catchup.js` to process expired pauses. No public endpoint
-  and no bot token in GitHub are needed.
+  `.github/workflows/catchup.yml` uses a GitHub Actions schedule (every 30 min)
+  to run the admin-only `/cron` command via `tgcloud run` with `TGCLOUD_TOKEN`.
+  `/cron` silently calls `lib/catchup.js` to process expired pauses. This is
+  intentionally the only global scan: do not add catch-up calls to every
+  message/menu action. No public endpoint and no bot token in GitHub are needed.
 - The owner of the first Telegram Business connection becomes admin. This is
   deliberate: `allowFirstUserClaim` defaults to false, so a random user who
   finds the bot cannot claim it. Set `APP.adminTelegramId` in `lib/config.js`

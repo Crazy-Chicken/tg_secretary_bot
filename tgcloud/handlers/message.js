@@ -367,7 +367,6 @@ export default async function (message) {
     }
 
     await F.sendMainScreen({ adminChatId });
-    await catchUpExpiredPauses({ limit: 2 }).catch(() => {});
 
     if (
       !deep &&
@@ -392,7 +391,6 @@ export default async function (message) {
   if (cmd === '/menu' || cmd === '/settings') {
     await clearAdminState(userId);
     await F.sendMainScreen({ adminChatId });
-    await catchUpExpiredPauses({ limit: 2 }).catch(() => {});
     return;
   }
 
@@ -418,7 +416,6 @@ export default async function (message) {
   if (cmd === '/chats') {
     await clearAdminState(userId);
     await F.sendChatsScreen({ adminChatId, page: 0 });
-    await catchUpExpiredPauses({ limit: 2 }).catch(() => {});
     return;
   }
 

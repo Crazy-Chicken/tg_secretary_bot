@@ -11,10 +11,10 @@ const ERROR_REASONS = {
   error: 'Неожиданная ошибка при обработке.',
 };
 
-// There is no cron on Telegram Serverless. This is an opportunistic catch-up:
-// it runs on the next event (a new message, opening the menu, /start) and
-// processes chats whose pause has already expired and that still have an
-// unanswered incoming message.
+// There is no cron on Telegram Serverless. This is the scheduled catch-up used
+// by the admin-only /cron command from GitHub Actions. It processes chats
+// whose pause has already expired and that still have an unanswered incoming
+// message. It does not run on every user action.
 export async function catchUpExpiredPauses({ limit = 2 } = {}) {
   const settings = await getSettings();
   if (!settings.autoRetryExpired) return { processed: 0, results: [] };

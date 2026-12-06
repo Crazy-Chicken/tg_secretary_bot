@@ -10,7 +10,6 @@ import {
 } from '../lib/config.js';
 import { claimAdmin, getSettings, updateSettings } from '../lib/settings.js';
 import { clearAdminState, setAdminState } from '../lib/adminstate.js';
-import { catchUpExpiredPauses } from '../lib/catchup.js';
 import * as D from '../lib/dialogs.js';
 import * as F from '../lib/flows.js';
 import * as ui from '../lib/ui.js';
@@ -92,7 +91,6 @@ async function route({ data, adminChatId, messageId, userId }) {
 
   if (root === 'main') {
     await F.sendMainScreen({ adminChatId, messageId, edit });
-    await catchUpExpiredPauses({ limit: 1 }).catch(() => {});
     return;
   }
 
@@ -377,7 +375,6 @@ async function route({ data, adminChatId, messageId, userId }) {
       page: Number(parts[1] || 0),
       edit,
     });
-    await catchUpExpiredPauses({ limit: 1 }).catch(() => {});
     return;
   }
 

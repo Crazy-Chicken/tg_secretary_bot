@@ -15,7 +15,6 @@ import {
   upsertConnection,
 } from '../lib/dialogs.js';
 import { generateReply } from '../lib/ai.js';
-import { catchUpExpiredPauses } from '../lib/catchup.js';
 import { sendBusinessText } from '../lib/messaging.js';
 import {
   maybeLimitNotice,
@@ -61,7 +60,7 @@ async function handleOffHours({ settings, connection, chat }) {
   }
 }
 
-async function handleBusinessMessage(message) {
+export default async function (message) {
   const bcId = message?.business_connection_id;
   if (!bcId || !message?.chat) return;
   if (message.sender_business_bot) return; // our own outgoing message
@@ -243,15 +242,5 @@ async function handleBusinessMessage(message) {
     } catch (e) {
       await maybeNotifyError(settings, e, chat);
     }
-  }
-}
-
-export default async function (message) {
-  try {
-    await handleBusinessMessage(message);
-  } finally {
-    // No cron on Serverless: use any incoming business message as a wake-up
-    // to process one chat whose pause has expired.
-    await catchUpExpiredPauses({ limit: 1 }).catch(() => {});
   }
 }
