@@ -39,6 +39,8 @@ export const APP = {
   awayCooldownHours: 6,
   // Do not notify the admin about recurring AI errors more often than this.
   errorNoticeCooldownSec: 1800,
+  // Transient OpenCode failures are retried immediately (no timers on Serverless).
+  opencodeMaxAttempts: 5,
 };
 
 export const TONES = {

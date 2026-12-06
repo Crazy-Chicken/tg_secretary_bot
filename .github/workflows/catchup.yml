@@ -2,9 +2,14 @@ name: Secretary catch-up
 
 on:
   schedule:
-    # GitHub Actions can delay scheduled jobs by several minutes.
-    # 30 minutes keeps private-repo minutes under the free monthly quota.
-    - cron: '*/30 * * * *'
+    # Avoid the top of the hour: GitHub drops/delays many jobs there.
+    # Changing this cron also re-registers a schedule that stopped firing.
+    - cron: '7,37 * * * *'
+  # Runs when this workflow changes, so a setup change can be verified
+  # immediately without waiting for the next schedule slot.
+  push:
+    paths:
+      - '.github/workflows/catchup.yml'
   workflow_dispatch:
 
 permissions:

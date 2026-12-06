@@ -53,7 +53,7 @@ function headers(settings, sessionId) {
   return h;
 }
 
-async function request(url, { method = 'GET', settings, sessionId, body } = {}) {
+async function attemptRequest(url, { method = 'GET', settings, sessionId, body } = {}) {
   const h = headers(settings, sessionId);
   if (body !== undefined) h['Content-Type'] = 'application/json';
 
@@ -100,6 +100,31 @@ async function request(url, { method = 'GET', settings, sessionId, body } = {}) 
   }
 
   return data;
+}
+
+function isRetryable(error) {
+  if (!(error instanceof OpenCodeError)) return true;
+  if (error.code === 'NETWORK' || !error.status) return true;
+  return [408, 425, 429, 500, 502, 503, 504].includes(Number(error.status));
+}
+
+async function request(url, options = {}) {
+  const maxAttempts = Math.max(1, Number(APP.opencodeMaxAttempts || 5));
+  let lastError = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return await attemptRequest(url, options);
+    } catch (e) {
+      lastError = e;
+      if (!isRetryable(e) || attempt === maxAttempts) throw e;
+      console.warn(
+        `OpenCode request failed (attempt ${attempt}/${maxAttempts}): ${e?.message || e}`,
+      );
+    }
+  }
+
+  throw lastError;
 }
 
 function contentToText(content) {
