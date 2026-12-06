@@ -341,13 +341,14 @@ export default async function (message) {
   const state = await getAdminState(userId);
   const { cmd, args } = parseCommand(text);
 
-  // A command always exits a pending text-input flow.
-  if (cmd) await clearAdminState(userId);
-
   if (cmd === '/cron') {
-    // Internal trigger for GitHub Actions / external schedulers. Silent.
+    // Internal trigger for GitHub Actions / external schedulers. Silent, and
+    // it must not clear a text-input flow the admin may be in the middle of.
     return catchUpExpiredPauses({ limit: 5 });
   }
+
+  // A command always exits a pending text-input flow.
+  if (cmd) await clearAdminState(userId);
 
   if (cmd === '/cancel') {
     await clearAdminState(userId);
