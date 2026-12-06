@@ -1,6 +1,7 @@
 import {
   table,
   integer,
+  real,
   text,
   boolean,
   json,
@@ -56,6 +57,80 @@ export const settings = table('settings', {
   lastError: text('last_error').default(''),
   lastErrorAt: integer('last_error_at').default(0),
 
+  // Global default limits for new "limited" users. A user can override them.
+  defaultDailyRequestLimit: integer('default_daily_request_limit').default(100),
+  defaultMonthlyRequestLimit: integer('default_monthly_request_limit').default(2000),
+  defaultDailyCostLimit: real('default_daily_cost_limit').default(2),
+  defaultMonthlyCostLimit: real('default_monthly_cost_limit').default(20),
+
+  createdAt: integer('created_at').default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at').default(sql`(unixepoch())`),
+});
+
+// Bot users and roles. role: limited | unlimited | admin.
+export const users = table('users', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  tgId: integer('tg_id').notNull().unique(),
+  firstName: text('first_name').default(''),
+  lastName: text('last_name').default(''),
+  username: text('username').default(''),
+  role: text('role').default('limited'),
+  isBlocked: boolean('is_blocked').default(false),
+
+  // NULL = inherit global default, -1 = unlimited, >= 0 = custom.
+  dailyRequestLimit: integer('daily_request_limit'),
+  monthlyRequestLimit: integer('monthly_request_limit'),
+  dailyCostLimit: real('daily_cost_limit'),
+  monthlyCostLimit: real('monthly_cost_limit'),
+  usageResetAt: integer('usage_reset_at').default(0),
+  lastLimitNoticeAt: integer('last_limit_notice_at').default(0),
+  lastError: text('last_error').default(''),
+  lastErrorAt: integer('last_error_at').default(0),
+
+  lastSeenAt: integer('last_seen_at').default(sql`(unixepoch())`),
+  createdAt: integer('created_at').default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at').default(sql`(unixepoch())`),
+}, (t) => ({
+  roleIdx: index('idx_users_role').on(t.role),
+  seenIdx: index('idx_users_seen').on(t.lastSeenAt),
+}));
+
+// Personal settings. Global OpenCode/limits live in `settings`.
+export const userSettings = table('user_settings', {
+  userId: integer('user_id').primaryKey(),
+  aiEnabled: boolean('ai_enabled').default(true),
+
+  tone: text('tone').default('friendly'),
+  language: text('language').default('auto'),
+  replyLength: text('reply_length').default('medium'),
+  emoji: text('emoji').default('light'),
+  addressForm: text('address_form').default('auto'),
+  signature: text('signature').default(''),
+  instructions: text('instructions').default(''),
+  knowledge: text('knowledge').default(''),
+
+  pauseMinutes: integer('pause_minutes').default(60),
+  typingIndicator: boolean('typing_indicator').default(true),
+
+  workHoursEnabled: boolean('work_hours_enabled').default(false),
+  workStart: text('work_start').default('09:00'),
+  workEnd: text('work_end').default('18:00'),
+  workDays: text('work_days').default('1,2,3,4,5'),
+  timezone: text('timezone').default('Europe/Moscow'),
+  offHoursMode: text('off_hours_mode').default('skip'),
+  awayText: text('away_text').default('Сейчас нерабочее время. Отвечу в рабочие часы.'),
+
+  escalationEnabled: boolean('escalation_enabled').default(true),
+  notifyOnAiReply: boolean('notify_on_ai_reply').default(false),
+  notifyOnError: boolean('notify_on_error').default(true),
+  autoDigestEnabled: boolean('auto_digest_enabled').default(false),
+  lastDigestAt: integer('last_digest_at').default(0),
+
+  retentionDays: integer('retention_days').default(90),
+  maxContextMessages: integer('max_context_messages').default(24),
+  maxAiRepliesPerChatPerDay: integer('max_ai_replies_per_chat_per_day').default(60),
+  lastCleanupAt: integer('last_cleanup_at').default(0),
+
   createdAt: integer('created_at').default(sql`(unixepoch())`),
   updatedAt: integer('updated_at').default(sql`(unixepoch())`),
 });
@@ -63,6 +138,7 @@ export const settings = table('settings', {
 // Business connections: one row per business_connection_id.
 export const connections = table('connections', {
   id: text('id').primaryKey(),
+  appUserId: integer('app_user_id').default(0),
   userId: integer('user_id').notNull(),
   userChatId: integer('user_chat_id').default(0),
   ownerName: text('owner_name').default(''),
@@ -78,6 +154,7 @@ export const connections = table('connections', {
 // Chats the bot has seen through a business connection.
 export const chats = table('chats', {
   id: integer('id').primaryKey({ autoIncrement: true }),
+  appUserId: integer('app_user_id').default(0),
   chatKey: text('chat_key').notNull().unique(),
   connectionId: text('connection_id').notNull(),
   tgChatId: integer('tg_chat_id').notNull(),
@@ -109,11 +186,13 @@ export const chats = table('chats', {
 }, (t) => ({
   lastIdx: index('idx_chats_last').on(t.lastMessageAt),
   connIdx: index('idx_chats_connection').on(t.connectionId),
+  userLastIdx: index('idx_chats_user_last').on(t.appUserId, t.lastMessageAt),
 }));
 
 // Messages observed by the bot. direction: in | ai | owner.
 export const messages = table('messages', {
   id: integer('id').primaryKey({ autoIncrement: true }),
+  appUserId: integer('app_user_id').default(0),
   msgKey: text('msg_key').notNull().unique(),
   connectionId: text('connection_id').notNull(),
   chatId: integer('chat_id').notNull(),
@@ -144,17 +223,20 @@ export const messages = table('messages', {
   chatTimeIdx: index('idx_messages_chat_time').on(t.chatId, t.createdAt),
   dirTimeIdx: index('idx_messages_direction_time').on(t.direction, t.createdAt),
   createdIdx: index('idx_messages_created').on(t.createdAt),
+  userTimeIdx: index('idx_messages_user_time').on(t.appUserId, t.createdAt),
 }));
 
 // One row per AI request: replies, summaries, tests.
 export const aiRuns = table('ai_runs', {
   id: integer('id').primaryKey({ autoIncrement: true }),
+  appUserId: integer('app_user_id').default(0),
   connectionId: text('connection_id').default(''),
   chatId: integer('chat_id').default(0),
   kind: text('kind').notNull(),
   model: text('model').default(''),
   tokensIn: integer('tokens_in').default(0),
   tokensOut: integer('tokens_out').default(0),
+  costUsd: real('cost_usd').default(0),
   latencyMs: integer('latency_ms').default(0),
   ok: boolean('ok').default(true),
   error: text('error').default(''),
@@ -162,6 +244,7 @@ export const aiRuns = table('ai_runs', {
 }, (t) => ({
   createdIdx: index('idx_ai_runs_created').on(t.createdAt),
   kindIdx: index('idx_ai_runs_kind').on(t.kind),
+  userTimeIdx: index('idx_ai_runs_user_time').on(t.appUserId, t.createdAt),
 }));
 
 // Text-input state for the admin chat.
@@ -175,6 +258,7 @@ export const adminStates = table('admin_states', {
 // Saved summaries, so the admin can return to the latest one.
 export const summaries = table('summaries', {
   id: integer('id').primaryKey({ autoIncrement: true }),
+  appUserId: integer('app_user_id').default(0),
   scope: text('scope').notNull(), // global | chat
   chatId: integer('chat_id').default(0),
   periodFrom: integer('period_from').default(0),

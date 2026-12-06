@@ -16,7 +16,8 @@ import {
   maybeNotifyError,
   notifyEscalation,
 } from './notify.js';
-import { getSettings } from './settings.js';
+import { effectiveSettings, getGlobalSettings } from './settings.js';
+import { checkUserBudget, getUserById, limitReasonText } from './users.js';
 import {
   isWithinWorkHours,
   MEDIA_LABELS,
@@ -28,7 +29,6 @@ const DAY = 24 * 60 * 60;
 // Process the latest incoming message that has no AI/owner reply after it.
 // Used after unpausing a chat and by the "Ответить на непрочитанное" button.
 export async function retryUnread({ chatId, force = false }) {
-  const settings = await getSettings();
   const chat = await getChatById(chatId);
   if (!chat) return { ok: false, reason: 'chat_not_found' };
 
@@ -36,8 +36,17 @@ export async function retryUnread({ chatId, force = false }) {
   if (!connection?.isEnabled) return { ok: false, reason: 'connection_off' };
   if (!connection.rights?.can_reply) return { ok: false, reason: 'no_rights' };
 
-  if (!settings.aiEnabled) return { ok: false, reason: 'ai_off' };
-  if (!settings.opencodeApiKey) return { ok: false, reason: 'no_key' };
+  const user = await getUserById(connection.appUserId || chat.appUserId);
+  if (!user) return { ok: false, reason: 'no_user' };
+  if (user.isBlocked) {
+    await maybeLimitNotice(user, 'blocked', chat);
+    return { ok: false, reason: 'blocked', user };
+  }
+
+  const settings = await effectiveSettings(user.id);
+  const global = await getGlobalSettings();
+  if (!settings?.aiEnabled) return { ok: false, reason: 'ai_off', user };
+  if (!settings.opencodeApiKey) return { ok: false, reason: 'no_key', user };
 
   if (!force && !chat.isEnabled) return { ok: false, reason: 'chat_off' };
   if (!force && Number(chat.pausedUntil || 0) > nowSec()) {
@@ -54,13 +63,28 @@ export async function retryUnread({ chatId, force = false }) {
   }
 
   if (!force && !isWithinWorkHours(settings)) {
-    return { ok: false, reason: 'off_hours', incoming };
+    return { ok: false, reason: 'off_hours', incoming, user };
+  }
+
+  const userBudget = await checkUserBudget(user, global);
+  if (!userBudget.ok) {
+    await maybeLimitNotice(user, userBudget.reason, chat);
+    return {
+      ok: false,
+      reason: 'limit',
+      limitReason: userBudget.reason,
+      limitText: limitReasonText(userBudget.reason),
+      usage: userBudget.usage,
+      limits: userBudget.limits,
+      incoming,
+      user,
+    };
   }
 
   const budget = await checkReplyBudget(settings, chat);
   if (!budget.ok) {
-    await maybeLimitNotice(settings, budget.reason, chat);
-    return { ok: false, reason: 'limit', incoming };
+    await maybeLimitNotice(user, budget.reason, chat);
+    return { ok: false, reason: 'limit', incoming, user };
   }
 
   const stored = String(incoming.text || '').trim();
@@ -73,6 +97,7 @@ export async function retryUnread({ chatId, force = false }) {
       aiSummary: `Вложение без текста: ${label}`,
     });
     await notifyEscalation({
+      user,
       settings,
       chat,
       text: `Клиент отправил ${label} без текста.`,
@@ -87,6 +112,7 @@ export async function retryUnread({ chatId, force = false }) {
   let result;
   try {
     result = await generateReply({
+      appUserId: user.id,
       settings,
       connection,
       chat,
@@ -100,8 +126,8 @@ export async function retryUnread({ chatId, force = false }) {
       history,
     });
   } catch (e) {
-    await maybeNotifyError(settings, e, chat);
-    return { ok: false, reason: 'ai_error', error: e, incoming };
+    await maybeNotifyError(user, settings, e, chat);
+    return { ok: false, reason: 'ai_error', error: e, incoming, user };
   }
 
   await updateIncomingClassification(incoming.id, {
@@ -122,6 +148,7 @@ export async function retryUnread({ chatId, force = false }) {
 
   if (result.action === 'escalate' || result.needsHuman) {
     await notifyEscalation({
+      user,
       settings,
       chat,
       text: `Клиент: ${stored}\n\nРешение AI: ${result.reason || result.aiSummary || 'нужен ответ владельца'}`,
@@ -178,8 +205,8 @@ export async function retryUnread({ chatId, force = false }) {
 
       return { ok: true, reply: result.reply, result, incoming };
     } catch (e) {
-      await maybeNotifyError(settings, e, chat);
-      return { ok: false, reason: 'send_failed', error: e, result, incoming };
+      await maybeNotifyError(user, settings, e, chat);
+      return { ok: false, reason: 'send_failed', error: e, result, incoming, user };
     }
   }
 

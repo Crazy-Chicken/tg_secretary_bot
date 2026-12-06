@@ -6,7 +6,7 @@ import {
   messages,
   aiRuns,
   summaries,
-  settings as settingsTable,
+  userSettings as userSettingsTable,
 } from '../schema.js';
 import { APP } from './config.js';
 import {
@@ -18,12 +18,13 @@ import {
   mediaType,
 } from './util.js';
 
-export async function upsertConnection(bc) {
+export async function upsertConnection(bc, appUserId = 0) {
   if (!bc?.id) return;
   const owner = bc.user || {};
   const now = nowSec();
   const values = {
     id: String(bc.id),
+    appUserId: Number(appUserId || 0),
     userId: Number(owner.id || 0),
     userChatId: Number(bc.user_chat_id || 0),
     ownerName: [owner.first_name, owner.last_name].filter(Boolean).join(' '),
@@ -45,8 +46,11 @@ export async function getConnection(id) {
   return db.select().from(connections).where(eq(connections.id, String(id))).get();
 }
 
-export async function listConnections() {
-  return db.select().from(connections).orderBy(desc(connections.updatedAt)).all();
+export async function listConnections(appUserId = 0) {
+  const id = Number(appUserId || 0);
+  let q = db.select().from(connections);
+  if (id) q = q.where(eq(connections.appUserId, id));
+  return q.orderBy(desc(connections.updatedAt)).all();
 }
 
 export async function getChatById(id) {
@@ -60,31 +64,39 @@ export async function getChatByTg(connectionId, tgChatId) {
   return db.select().from(chats).where(eq(chats.chatKey, key)).get();
 }
 
-export async function findChatByTgChatId(tgChatId) {
+export async function findChatByTgChatId(tgChatId, appUserId = 0) {
+  const id = Number(tgChatId);
+  const uid = Number(appUserId || 0);
   return db
     .select()
     .from(chats)
-    .where(eq(chats.tgChatId, Number(tgChatId)))
+    .where(uid ? and(eq(chats.tgChatId, id), eq(chats.appUserId, uid)) : eq(chats.tgChatId, id))
     .orderBy(desc(chats.lastMessageAt))
     .get();
 }
 
-export async function listChats(limit = 8, offset = 0) {
-  return db
-    .select()
-    .from(chats)
+export async function listChats(appUserId = 0, limit = 8, offset = 0) {
+  const uid = Number(appUserId || 0);
+  let q = db.select().from(chats);
+  if (uid) q = q.where(eq(chats.appUserId, uid));
+  return q
     .orderBy(desc(chats.lastMessageAt), desc(chats.id))
     .limit(limit)
     .offset(offset)
     .all();
 }
 
-export async function countChats() {
-  return db.$count(chats);
+export async function countChats(appUserId = 0) {
+  const uid = Number(appUserId || 0);
+  return db.$count(chats, uid ? eq(chats.appUserId, uid) : undefined);
 }
 
-export async function countWaitingChats() {
-  const row = await db.get(sql`SELECT COUNT(*) AS c FROM chats WHERE unread_count > 0`);
+export async function countWaitingChats(appUserId = 0) {
+  const uid = Number(appUserId || 0);
+  const row = await db.get(sql`
+    SELECT COUNT(*) AS c FROM chats
+    WHERE unread_count > 0${uid ? sql` AND app_user_id = ${uid}` : sql``}
+  `);
   return Number(row?.c || 0);
 }
 
@@ -102,6 +114,7 @@ export async function upsertChatFromMessage(connection, message, direction, sett
     String(tgChatId);
   const lastText = clip(displayText(message), 500);
   const base = {
+    appUserId: Number(connection.appUserId || 0),
     chatKey,
     connectionId: connection.id,
     tgChatId,
@@ -214,6 +227,7 @@ export async function updateChat(chatId, patch) {
 }
 
 export async function insertMessage({
+  appUserId = 0,
   connectionId,
   chatId,
   tgChatId,
@@ -239,6 +253,7 @@ export async function insertMessage({
   const rows = await db
     .insert(messages)
     .values({
+      appUserId: Number(appUserId || 0),
       msgKey,
       connectionId,
       chatId: Number(chatId),
@@ -447,9 +462,10 @@ export async function clearChatHistory(chatId) {
     .run();
 }
 
-export async function clearAllDialogData() {
-  await db.delete(messages).where(sql`1 = 1`).run();
-  await db.delete(summaries).where(sql`1 = 1`).run();
+export async function clearAllDialogData(appUserId = 0) {
+  const uid = Number(appUserId || 0);
+  await db.delete(messages).where(uid ? eq(messages.appUserId, uid) : sql`1 = 1`).run();
+  await db.delete(summaries).where(uid ? eq(summaries.appUserId, uid) : sql`1 = 1`).run();
   await db
     .update(chats)
     .set({
@@ -467,7 +483,7 @@ export async function clearAllDialogData() {
       pausedUntil: 0,
       updatedAt: nowSec(),
     })
-    .where(sql`1 = 1`)
+    .where(uid ? eq(chats.appUserId, uid) : sql`1 = 1`)
     .run();
 }
 
@@ -475,9 +491,10 @@ function numberRow(row, key) {
   return Number(row?.[key] || 0);
 }
 
-async function fetchStats({ from, to, chatId = 0, period }) {
+async function fetchStats({ from, to, chatId = 0, period, appUserId = 0 }) {
   const chatFilter = chatId ? sql` AND chat_id = ${Number(chatId)}` : sql``;
-  const base = sql`is_deleted = 0 AND created_at >= ${Number(from)} AND created_at <= ${Number(to)}${chatFilter}`;
+  const userFilter = appUserId ? sql` AND app_user_id = ${Number(appUserId)}` : sql``;
+  const base = sql`is_deleted = 0 AND created_at >= ${Number(from)} AND created_at <= ${Number(to)}${chatFilter}${userFilter}`;
 
   const totals = await db.get(sql`
     SELECT
@@ -525,7 +542,11 @@ async function fetchStats({ from, to, chatId = 0, period }) {
     const chat = await getChatById(chatId);
     waiting = chat?.unreadCount > 0 ? 1 : 0;
   } else {
-    const row = await db.get(sql`SELECT COUNT(*) AS c FROM chats WHERE unread_count > 0`);
+    const uid = Number(appUserId || 0);
+    const row = await db.get(sql`
+      SELECT COUNT(*) AS c FROM chats
+      WHERE unread_count > 0${uid ? sql` AND app_user_id = ${uid}` : sql``}
+    `);
     waiting = numberRow(row, 'c');
   }
 
@@ -549,9 +570,9 @@ async function fetchStats({ from, to, chatId = 0, period }) {
   };
 }
 
-export async function statsGlobal(period = '24h') {
+export async function statsGlobal(period = '24h', appUserId = 0) {
   const range = periodRange(period);
-  return fetchStats({ ...range, period: range.key });
+  return fetchStats({ ...range, period: range.key, appUserId: Number(appUserId || 0) });
 }
 
 export async function statsChat(chatId, period = '7d') {
@@ -559,23 +580,27 @@ export async function statsChat(chatId, period = '7d') {
   return fetchStats({ ...range, chatId: Number(chatId), period: range.key });
 }
 
-export async function countsOverview() {
+export async function countsOverview(appUserId = 0) {
+  const uid = Number(appUserId || 0);
   const since = nowSec() - 86400;
   const [chatsCount, messagesCount, summariesCount, connectionsCount, aiCalls24h] = await Promise.all([
-    db.$count(chats),
-    db.$count(messages),
-    db.$count(summaries),
-    db.$count(connections),
-    db.$count(aiRuns, and(eq(aiRuns.kind, 'reply'), gte(aiRuns.createdAt, since))),
+    db.$count(chats, uid ? eq(chats.appUserId, uid) : undefined),
+    db.$count(messages, uid ? eq(messages.appUserId, uid) : undefined),
+    db.$count(summaries, uid ? eq(summaries.appUserId, uid) : undefined),
+    db.$count(connections, uid ? eq(connections.appUserId, uid) : undefined),
+    db.$count(aiRuns, uid ? and(eq(aiRuns.kind, 'reply'), gte(aiRuns.createdAt, since), eq(aiRuns.appUserId, uid)) : and(eq(aiRuns.kind, 'reply'), gte(aiRuns.createdAt, since))),
   ]);
   return { chatsCount, messagesCount, summariesCount, connectionsCount, aiCalls24h };
 }
 
-export async function countMessagesSince(ts) {
-  return db.$count(messages, and(gte(messages.createdAt, Number(ts)), eq(messages.isDeleted, false)));
+export async function countMessagesSince(ts, appUserId = 0) {
+  const uid = Number(appUserId || 0);
+  const base = and(gte(messages.createdAt, Number(ts)), eq(messages.isDeleted, false));
+  return db.$count(messages, uid ? and(base, eq(messages.appUserId, uid)) : base);
 }
 
 export async function buildSummaryContext({
+  appUserId = 0,
   chatId = 0,
   from,
   to,
@@ -584,15 +609,17 @@ export async function buildSummaryContext({
   maxChars = 18000,
   timezone = 'Europe/Moscow',
 }) {
+  const uid = Number(appUserId || 0);
   const targets = [];
   if (chatId) {
     const chat = await getChatById(chatId);
-    if (chat) targets.push(chat);
+    if (chat && (!uid || Number(chat.appUserId) === uid)) targets.push(chat);
   } else {
+    const userFilter = uid ? sql` AND app_user_id = ${uid}` : sql``;
     const rows = await db.all(sql`
       SELECT chat_id, COUNT(*) AS c, MAX(created_at) AS last_at
       FROM messages
-      WHERE is_deleted = 0 AND created_at >= ${Number(from)} AND created_at <= ${Number(to)}
+      WHERE is_deleted = 0 AND created_at >= ${Number(from)} AND created_at <= ${Number(to)}${userFilter}
       GROUP BY chat_id
       ORDER BY last_at DESC
       LIMIT ${Number(limitChats)}
@@ -634,6 +661,7 @@ export async function buildSummaryContext({
 }
 
 export async function saveSummary({
+  appUserId = 0,
   scope,
   chatId = 0,
   from,
@@ -647,6 +675,7 @@ export async function saveSummary({
   await db
     .insert(summaries)
     .values({
+      appUserId: Number(appUserId || 0),
       scope,
       chatId: Number(chatId || 0),
       periodFrom: Number(from || 0),
@@ -661,22 +690,30 @@ export async function saveSummary({
     .run();
 }
 
-export async function latestSummary(scope, chatId = 0) {
+export async function latestSummary(appUserId, scope, chatId = 0) {
   return db
     .select()
     .from(summaries)
-    .where(and(eq(summaries.scope, scope), eq(summaries.chatId, Number(chatId || 0))))
+    .where(
+      and(
+        eq(summaries.appUserId, Number(appUserId || 0)),
+        eq(summaries.scope, scope),
+        eq(summaries.chatId, Number(chatId || 0)),
+      ),
+    )
     .orderBy(desc(summaries.createdAt))
     .get();
 }
 
 export async function recordAiRun({
+  appUserId = 0,
   connectionId = '',
   chatId = 0,
   kind,
   model = '',
   tokensIn = 0,
   tokensOut = 0,
+  costUsd = 0,
   latencyMs = 0,
   ok = true,
   error = '',
@@ -685,12 +722,14 @@ export async function recordAiRun({
     await db
       .insert(aiRuns)
       .values({
+        appUserId: Number(appUserId || 0),
         connectionId: connectionId || '',
         chatId: Number(chatId || 0),
         kind,
         model: model || '',
         tokensIn: Number(tokensIn || 0),
         tokensOut: Number(tokensOut || 0),
+        costUsd: Number(costUsd || 0),
         latencyMs: Number(latencyMs || 0),
         ok: Boolean(ok),
         error: clip(error, 500),
@@ -704,10 +743,6 @@ export async function recordAiRun({
 
 export async function checkReplyBudget(settings, chat) {
   const since = nowSec() - 86400;
-  const global = await db.$count(aiRuns, and(eq(aiRuns.kind, 'reply'), gte(aiRuns.createdAt, since)));
-  if (global >= Number(settings.maxAiCallsPerDay || 300)) {
-    return { ok: false, reason: 'global', used: global };
-  }
   const chatCount = await db.$count(
     messages,
     and(
@@ -719,23 +754,33 @@ export async function checkReplyBudget(settings, chat) {
   if (chatCount >= Number(settings.maxAiRepliesPerChatPerDay || 60)) {
     return { ok: false, reason: 'chat', used: chatCount };
   }
-  return { ok: true, global, chat: chatCount };
+  return { ok: true, chat: chatCount };
 }
 
-export async function maybeCleanup(settings) {
+export async function maybeCleanup(settings, appUserId = 0) {
   const days = Number(settings?.retentionDays || 0);
-  if (!days || days <= 0) return;
+  const uid = Number(appUserId || 0);
+  if (!days || days <= 0 || !uid) return;
   const now = nowSec();
   if (settings.lastCleanupAt && now - Number(settings.lastCleanupAt) < 6 * 3600) return;
   const cutoff = now - days * 86400;
   try {
-    await db.delete(messages).where(lt(messages.createdAt, cutoff)).run();
-    await db.delete(summaries).where(lt(summaries.createdAt, cutoff)).run();
-    await db.delete(aiRuns).where(lt(aiRuns.createdAt, cutoff)).run();
     await db
-      .update(settingsTable)
+      .delete(messages)
+      .where(and(eq(messages.appUserId, uid), lt(messages.createdAt, cutoff)))
+      .run();
+    await db
+      .delete(summaries)
+      .where(and(eq(summaries.appUserId, uid), lt(summaries.createdAt, cutoff)))
+      .run();
+    await db
+      .delete(aiRuns)
+      .where(and(eq(aiRuns.appUserId, uid), lt(aiRuns.createdAt, cutoff)))
+      .run();
+    await db
+      .update(userSettingsTable)
       .set({ lastCleanupAt: now })
-      .where(eq(settingsTable.id, 1))
+      .where(eq(userSettingsTable.userId, uid))
       .run();
   } catch (e) {
     console.warn('cleanup failed', e);

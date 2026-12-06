@@ -1,12 +1,24 @@
 import { api } from 'sdk';
 import { APP } from '../lib/config.js';
-import { claimAdmin, getSettings, updateSettings } from '../lib/settings.js';
+import {
+  effectiveSettings,
+  getGlobalSettings,
+  getUserSettings,
+  updateGlobalSettings,
+  updateUserSettings,
+} from '../lib/settings.js';
 import { clearAdminState, getAdminState, setAdminState } from '../lib/adminstate.js';
 import { catchUpExpiredPauses } from '../lib/catchup.js';
 import * as D from '../lib/dialogs.js';
 import * as F from '../lib/flows.js';
 import { sendBusinessText } from '../lib/messaging.js';
 import { getUsage, listModels, normalizeBaseUrl } from '../lib/opencode.js';
+import {
+  ensureUser,
+  getUserByTgId,
+  isAdmin,
+  roleLabel,
+} from '../lib/users.js';
 import {
   clip,
   errorText,
@@ -47,8 +59,19 @@ function normalizePeriod(value, fallback = '24h') {
   return fallback;
 }
 
-function cmdList() {
-  return `Доступные команды:\n/start — меню\n/stats — статистика\n/summary — сводка\n/chats — диалоги\n/ask &lt;вопрос&gt; — вопрос по переписке\n/ai on|off — включить или выключить AI\n/model — выбрать модель\n/test — проверить OpenCode\n/reply &lt;id&gt; &lt;текст&gt; — ответить в чат\n/id — ваши ID\n/help — помощь`;
+function cmdList(user) {
+  const admin = isAdmin(user);
+  return `Доступные команды:
+/start — меню
+/stats — статистика
+/summary — сводка
+/chats — диалоги
+/ask &lt;вопрос&gt; — вопрос по переписке
+/ai on|off — включить или выключить AI
+/limits — ${admin ? 'общие лимиты' : 'мои лимиты'}
+/reply &lt;id&gt; &lt;текст&gt; — ответить в чат
+/id — ваши ID
+/help — помощь${admin ? '\n/users — пользователи\n/user &lt;tg_id&gt; — карточка пользователя\n/model — модель OpenCode\n/test — проверить OpenCode' : ''}`;
 }
 
 async function sendHint(adminChatId, text) {
@@ -60,10 +83,11 @@ async function sendHint(adminChatId, text) {
   });
 }
 
-async function manualReply({ adminChatId, chatRef, text, settings }) {
+async function manualReply({ adminChatId, chatRef, text, user }) {
+  const admin = isAdmin(user);
   let chat = await D.getChatById(Number(chatRef));
-  if (!chat) chat = await D.findChatByTgChatId(Number(chatRef));
-  if (!chat) {
+  if (!chat) chat = await D.findChatByTgChatId(Number(chatRef), admin ? 0 : user.id);
+  if (!chat || (!admin && Number(chat.appUserId) !== Number(user.id))) {
     await sendHint(adminChatId, `⚠️ Чат <code>${esc(chatRef)}</code> не найден.`);
     return;
   }
@@ -76,11 +100,12 @@ async function manualReply({ adminChatId, chatRef, text, settings }) {
     await sendHint(adminChatId, '⚠️ Нет права отвечать. Включите «Ответы на сообщения» в настройках автоматизации чатов.');
     return;
   }
+  const ownerSettings = await effectiveSettings(chat.appUserId || user.id);
   try {
     await sendBusinessText({
       connection,
       chat,
-      settings,
+      settings: ownerSettings,
       text,
       kind: 'owner',
       responseSec: chat.lastIncomingAt ? Math.max(0, nowSec() - chat.lastIncomingAt) : 0,
@@ -98,12 +123,27 @@ async function manualReply({ adminChatId, chatRef, text, settings }) {
   }
 }
 
-async function handleState({ state, text, message, settings, adminChatId, userId }) {
+async function handleState({
+  state,
+  text,
+  message,
+  user,
+  userSettings,
+  globalSettings,
+  adminChatId,
+  userId,
+}) {
   const action = state.action;
   const data = state.data || {};
+  const admin = isAdmin(user);
 
   switch (action) {
     case 'await_opencode_key': {
+      if (!admin) {
+        await clearAdminState(userId);
+        await sendHint(adminChatId, '⚠️ Недостаточно прав.');
+        return;
+      }
       const key = String(text || '').replace(/\s+/g, '');
       if (key.length < 15) {
         await sendHint(adminChatId, '⚠️ Ключ выглядит слишком коротким. Отправьте ключ OpenCode ещё раз или /cancel.');
@@ -114,15 +154,12 @@ async function handleState({ state, text, message, settings, adminChatId, userId
       } catch {
         // Deleting the secret message is best effort.
       }
-      const updated = await updateSettings({ opencodeApiKey: key });
+      const updated = await updateGlobalSettings({ opencodeApiKey: key });
       await clearAdminState(userId);
       try {
         const models = await listModels(updated);
         if (!models.length) throw new Error('Список моделей пуст.');
 
-        // The models endpoint is public, so it does not prove the key is valid.
-        // /usage does: 401 means a bad key, 403 means the key is valid but the
-        // workspace has no Go subscription (e.g. a pay-as-you-go key).
         let warning = '';
         try {
           await getUsage(updated);
@@ -138,10 +175,10 @@ async function handleState({ state, text, message, settings, adminChatId, userId
           adminChatId,
           `✅ Ключ сохранён. Выберите модель — список отсортирован по цене.${warning}`,
         );
-        await F.sendModelsScreen({ adminChatId, page: 0 });
+        await F.sendModelsScreen({ adminChatId, user, page: 0 });
       } catch (e) {
         if (e?.status === 401) {
-          await updateSettings({ opencodeApiKey: '' });
+          await updateGlobalSettings({ opencodeApiKey: '' });
           await sendHint(
             adminChatId,
             `❌ OpenCode не принял ключ. Проверьте его и попробуйте снова.\n\n<i>${esc(errorText(e))}</i>`,
@@ -172,64 +209,66 @@ async function handleState({ state, text, message, settings, adminChatId, userId
     }
 
     case 'await_opencode_base': {
+      if (!admin) break;
       const base = normalizeBaseUrl(text);
       if (!/^https:\/\//i.test(base)) {
         await sendHint(adminChatId, '⚠️ Нужен HTTPS-адрес. Пример: https://opencode.ai/inference/go');
         return;
       }
-      await updateSettings({ opencodeBaseUrl: base });
+      await updateGlobalSettings({ opencodeBaseUrl: base });
       await clearAdminState(userId);
       await sendHint(adminChatId, `✅ Base URL сохранён: <code>${esc(base)}</code>`);
-      await F.sendOpenCodeScreen({ adminChatId });
+      await F.sendOpenCodeScreen({ adminChatId, user });
       return;
     }
 
     case 'await_model_id': {
+      if (!admin) break;
       const id = String(text || '').trim().split(/\s+/)[0];
       if (!id || !/^[A-Za-z0-9._:/-]{2,80}$/.test(id)) {
         await sendHint(adminChatId, '⚠️ Похоже, это не ID модели. Пример: deepseek-v4.1-flash');
         return;
       }
-      await updateSettings({ opencodeModel: id });
+      await updateGlobalSettings({ opencodeModel: id });
       await clearAdminState(userId);
       await sendHint(adminChatId, `✅ Модель сохранена: <code>${esc(id)}</code>`);
-      await F.sendOpenCodeScreen({ adminChatId });
+      await F.sendOpenCodeScreen({ adminChatId, user });
       return;
     }
 
     case 'await_instructions': {
       const value = clip(text, APP.maxInstructionsChars);
-      await updateSettings({ instructions: value });
+      await updateUserSettings(user.id, { instructions: value });
       await clearAdminState(userId);
       await sendHint(adminChatId, value ? '✅ Инструкции сохранены.' : '✅ Инструкции очищены.');
-      await F.sendStyleScreen({ adminChatId });
+      await F.sendStyleScreen({ adminChatId, user });
       return;
     }
 
     case 'await_knowledge': {
       const value = clip(text, APP.maxKnowledgeChars);
-      await updateSettings({ knowledge: value });
+      await updateUserSettings(user.id, { knowledge: value });
       await clearAdminState(userId);
       await sendHint(adminChatId, value ? '✅ База знаний сохранена.' : '✅ База знаний очищена.');
-      await F.sendStyleScreen({ adminChatId });
+      await F.sendStyleScreen({ adminChatId, user });
       return;
     }
 
     case 'await_signature': {
       const value = clip(text, APP.maxSignatureChars);
-      await updateSettings({ signature: value });
+      await updateUserSettings(user.id, { signature: value });
       await clearAdminState(userId);
       await sendHint(adminChatId, value ? '✅ Подпись сохранена.' : '✅ Подпись очищена.');
-      await F.sendStyleScreen({ adminChatId });
+      await F.sendStyleScreen({ adminChatId, user });
       return;
     }
 
     case 'await_away_text': {
       const value = clip(text, APP.maxAwayChars);
-      await updateSettings({ awayText: value });
+      await updateUserSettings(user.id, { awayText: value });
       await clearAdminState(userId);
       await sendHint(adminChatId, '✅ Текст автоответа сохранён.');
-      await F.sendScheduleScreen({ adminChatId });
+      await F.sendScheduleScreen({ adminChatId, user });
       return;
     }
 
@@ -243,10 +282,10 @@ async function handleState({ state, text, message, settings, adminChatId, userId
         return;
       }
       const unique = [...new Set(days)].sort((a, b) => a - b);
-      await updateSettings({ workDays: unique.join(',') });
+      await updateUserSettings(user.id, { workDays: unique.join(',') });
       await clearAdminState(userId);
       await sendHint(adminChatId, `✅ Дни недели: <code>${unique.join(',')}</code>`);
-      await F.sendScheduleScreen({ adminChatId });
+      await F.sendScheduleScreen({ adminChatId, user });
       return;
     }
 
@@ -256,10 +295,10 @@ async function handleState({ state, text, message, settings, adminChatId, userId
         await sendHint(adminChatId, '⚠️ Не знаю такой часовой пояс. Пример: Europe/Moscow, Europe/Berlin, Asia/Almaty.');
         return;
       }
-      await updateSettings({ timezone: value });
+      await updateUserSettings(user.id, { timezone: value });
       await clearAdminState(userId);
       await sendHint(adminChatId, `✅ Часовой пояс: <code>${esc(value)}</code>`);
-      await F.sendScheduleScreen({ adminChatId });
+      await F.sendScheduleScreen({ adminChatId, user });
       return;
     }
 
@@ -269,21 +308,21 @@ async function handleState({ state, text, message, settings, adminChatId, userId
         await sendHint(adminChatId, '⚠️ Нужен формат <code>09:00-18:00</code>.');
         return;
       }
-      await updateSettings({
+      await updateUserSettings(user.id, {
         workStart: parsed.start,
         workEnd: parsed.end,
         workHoursEnabled: true,
       });
       await clearAdminState(userId);
       await sendHint(adminChatId, `✅ Рабочие часы: <b>${esc(parsed.start)}–${esc(parsed.end)}</b>`);
-      await F.sendScheduleScreen({ adminChatId });
+      await F.sendScheduleScreen({ adminChatId, user });
       return;
     }
 
     case 'await_chat_instructions': {
       const chatId = Number(data.chatId || 0);
       const chat = await D.getChatById(chatId);
-      if (!chat) {
+      if (!chat || (!admin && Number(chat.appUserId) !== Number(user.id))) {
         await clearAdminState(userId);
         await sendHint(adminChatId, '⚠️ Чат не найден.');
         return;
@@ -292,21 +331,23 @@ async function handleState({ state, text, message, settings, adminChatId, userId
       await D.updateChat(chat.id, { instructions: value });
       await clearAdminState(userId);
       await sendHint(adminChatId, value ? '✅ Инструкция для чата сохранена.' : '✅ Инструкция для чата очищена.');
-      await F.sendChatScreen({ adminChatId, chatId: chat.id });
+      await F.sendChatScreen({ adminChatId, user, chatId: chat.id });
       return;
     }
 
     case 'await_manual_reply': {
       const chatId = Number(data.chatId || 0);
       await clearAdminState(userId);
-      await manualReply({ adminChatId, chatRef: chatId, text, settings });
+      await manualReply({ adminChatId, chatRef: chatId, text, user });
       return;
     }
 
     default:
-      await clearAdminState(userId);
-      await sendHint(adminChatId, 'Состояние сброшено. Откройте /start.');
+      break;
   }
+
+  await clearAdminState(userId);
+  await sendHint(adminChatId, 'Состояние сброшено. Откройте /start.');
 }
 
 export default async function (message) {
@@ -318,187 +359,209 @@ export default async function (message) {
   const text = String(message.text || message.caption || '').trim();
 
   if (isStartCommand(text)) {
-    // A fresh bot needs Secretary Mode before Telegram will deliver business
-    // updates. setMySettings is idempotent.
     await ensureBusinessMode();
   }
 
-  const admin = await claimAdmin(userId);
-  if (!admin) {
-    const current = await getSettings();
-    const text = current?.adminUserId
-      ? `Это личный бот-секретарь. У вас нет доступа к настройкам.\n\nВаш Telegram ID: <code>${userId}</code>`
-      : `Бот пока не привязан к аккаунту.\n\n1. В Telegram откройте <b>Настройки → Аккаунт → Автоматизация чатов</b>.\n2. Добавьте бота и разрешите ответы на сообщения.\n3. Вернитесь сюда и отправьте /start.\n\nВаш Telegram ID: <code>${userId}</code>`;
-    await api.sendMessage({
-      chat_id: adminChatId,
-      text,
-      parse_mode: 'HTML',
-    });
+  const user = await ensureUser(message.from);
+  if (!user) return;
+  const admin = isAdmin(user);
+  const userSettings = await getUserSettings(user.id);
+  const globalSettings = await getGlobalSettings();
+
+  if (user.isBlocked && !admin) {
+    await sendHint(adminChatId, '⛔ Ваш доступ заблокирован администратором. Обратитесь к владельцу бота.');
     return;
   }
 
-  const settings = await getSettings();
   const state = await getAdminState(userId);
   const { cmd, args } = parseCommand(text);
 
   if (cmd === '/cron') {
-    // Internal trigger for GitHub Actions / external schedulers. Silent, and
-    // it must not clear a text-input flow the admin may be in the middle of.
+    if (!admin) {
+      await sendHint(adminChatId, '⚠️ Недостаточно прав.');
+      return;
+    }
     return catchUpExpiredPauses({ limit: 5 });
   }
 
-  // A command always exits a pending text-input flow.
   if (cmd) await clearAdminState(userId);
 
   if (cmd === '/cancel') {
-    await clearAdminState(userId);
-    await F.sendMainScreen({ adminChatId });
+    await F.sendMainScreen({ adminChatId, user });
     return;
   }
 
   if (cmd === '/start') {
-    await clearAdminState(userId);
     const deep = args.match(/^bizChat(-?\d+)$/i);
     if (deep) {
-      const chat = await D.findChatByTgChatId(Number(deep[1]));
+      const chat = await D.findChatByTgChatId(Number(deep[1]), admin ? 0 : user.id);
       if (chat) {
-        await F.sendChatScreen({ adminChatId, chatId: chat.id });
+        await F.sendChatScreen({ adminChatId, user, chatId: chat.id });
         return;
       }
     }
 
-    await F.sendMainScreen({ adminChatId });
+    await F.sendMainScreen({ adminChatId, user });
 
     if (
       !deep &&
-      settings.autoDigestEnabled &&
-      settings.opencodeApiKey &&
-      nowSec() - Number(settings.lastDigestAt || 0) > 86400
+      userSettings?.autoDigestEnabled &&
+      globalSettings?.opencodeApiKey &&
+      nowSec() - Number(userSettings.lastDigestAt || 0) > 86400
     ) {
-      const count = await D.countMessagesSince(nowSec() - 86400);
+      const count = await D.countMessagesSince(nowSec() - 86400, user.id);
       if (count > 0) {
-        await updateSettings({ lastDigestAt: nowSec() });
-        await F.runSummary({ adminChatId, scope: 'global', period: '24h' });
+        await updateUserSettings(user.id, { lastDigestAt: nowSec() });
+        await F.runSummary({ adminChatId, user, scope: 'global', period: '24h' });
       }
     }
     return;
   }
 
   if (cmd === '/help') {
-    await F.sendHelpScreen({ adminChatId });
+    await F.sendHelpScreen({ adminChatId, user });
     return;
   }
 
   if (cmd === '/menu' || cmd === '/settings') {
-    await clearAdminState(userId);
-    await F.sendMainScreen({ adminChatId });
+    await F.sendMainScreen({ adminChatId, user });
     return;
   }
 
   if (cmd === '/stats') {
-    await clearAdminState(userId);
-    const period = normalizePeriod(args, '24h');
-    await F.sendStatsScreen({ adminChatId, period });
+    await F.sendStatsScreen({ adminChatId, user, period: normalizePeriod(args, '24h') });
     return;
   }
 
   if (cmd === '/summary' || cmd === '/digest') {
-    await clearAdminState(userId);
     if (cmd === '/digest') {
-      await F.runSummary({ adminChatId, scope: 'global', period: '24h' });
+      await F.runSummary({ adminChatId, user, scope: 'global', period: '24h' });
     } else if (!args) {
-      await F.sendSummaryMenu({ adminChatId });
+      await F.sendSummaryMenu({ adminChatId, user });
     } else {
-      await F.runSummary({ adminChatId, scope: 'global', period: normalizePeriod(args, '24h') });
+      await F.runSummary({ adminChatId, user, scope: 'global', period: normalizePeriod(args, '24h') });
     }
     return;
   }
 
   if (cmd === '/chats') {
-    await clearAdminState(userId);
-    await F.sendChatsScreen({ adminChatId, page: 0 });
+    await F.sendChatsScreen({ adminChatId, user, page: 0 });
     return;
   }
 
   if (cmd === '/chat') {
-    await clearAdminState(userId);
     const chatId = Number(args.split(/\s+/)[0]);
     if (!chatId) {
       await sendHint(adminChatId, 'Использование: <code>/chat &lt;id&gt;</code>. ID виден в списке чатов.');
       return;
     }
-    await F.sendChatScreen({ adminChatId, chatId });
+    await F.sendChatScreen({ adminChatId, user, chatId });
     return;
   }
 
   if (cmd === '/ask') {
-    await clearAdminState(userId);
     if (!args) {
       await sendHint(adminChatId, 'Использование: <code>/ask кто ждёт ответа?</code>');
       return;
     }
-    await F.runAsk({ adminChatId, question: args });
+    await F.runAsk({ adminChatId, user, question: args });
+    return;
+  }
+
+  if (cmd === '/limits') {
+    if (admin) await F.sendGlobalLimitsScreen({ adminChatId, user });
+    else await F.sendMyLimitsScreen({ adminChatId, user });
+    return;
+  }
+
+  if (cmd === '/users') {
+    if (!admin) {
+      await sendHint(adminChatId, '⚠️ Недостаточно прав.');
+      return;
+    }
+    await F.sendUsersScreen({ adminChatId, user, page: 0 });
+    return;
+  }
+
+  if (cmd === '/user') {
+    if (!admin) {
+      await sendHint(adminChatId, '⚠️ Недостаточно прав.');
+      return;
+    }
+    const target = await getUserByTgId(Number(args.split(/\s+/)[0]));
+    if (!target) {
+      await sendHint(adminChatId, '⚠️ Пользователь не найден. Использование: <code>/user &lt;tg_id&gt;</code>');
+      return;
+    }
+    await F.sendUserScreen({ adminChatId, user, targetId: target.id });
     return;
   }
 
   if (cmd === '/test') {
-    await F.runTest({ adminChatId });
+    if (!admin) {
+      await sendHint(adminChatId, '⚠️ Недостаточно прав.');
+      return;
+    }
+    await F.runTest({ adminChatId, user });
     return;
   }
 
   if (cmd === '/model') {
-    await clearAdminState(userId);
+    if (!admin) {
+      await sendHint(adminChatId, '⚠️ Недостаточно прав.');
+      return;
+    }
     if (args) {
       const id = args.split(/\s+/)[0];
       if (!/^[A-Za-z0-9._:/-]{2,80}$/.test(id)) {
         await sendHint(adminChatId, '⚠️ Неверный ID модели.');
         return;
       }
-      await updateSettings({ opencodeModel: id });
+      await updateGlobalSettings({ opencodeModel: id });
       await sendHint(adminChatId, `✅ Модель: <code>${esc(id)}</code>`);
-      await F.sendOpenCodeScreen({ adminChatId });
+      await F.sendOpenCodeScreen({ adminChatId, user });
     } else {
-      await F.sendModelsScreen({ adminChatId, page: 0 });
+      await F.sendModelsScreen({ adminChatId, user, page: 0 });
     }
     return;
   }
 
   if (cmd === '/oc' || cmd === '/opencode') {
-    await clearAdminState(userId);
-    await F.sendOpenCodeScreen({ adminChatId });
+    if (!admin) {
+      await sendHint(adminChatId, '⚠️ Недостаточно прав.');
+      return;
+    }
+    await F.sendOpenCodeScreen({ adminChatId, user });
     return;
   }
 
   if (cmd === '/ai') {
-    await clearAdminState(userId);
     const value = String(args || '').toLowerCase();
-    const next = value === 'on' ? true : value === 'off' ? false : !settings.aiEnabled;
-    await updateSettings({ aiEnabled: next });
-    await F.sendMainScreen({ adminChatId });
+    const next = value === 'on' ? true : value === 'off' ? false : !userSettings.aiEnabled;
+    await updateUserSettings(user.id, { aiEnabled: next });
+    await F.sendMainScreen({ adminChatId, user });
     return;
   }
 
   if (cmd === '/reply') {
-    await clearAdminState(userId);
     const m = args.match(/^(-?\d+)\s+([\s\S]+)$/);
     if (!m) {
       await sendHint(adminChatId, 'Использование: <code>/reply &lt;id&gt; &lt;текст&gt;</code>');
       return;
     }
-    await manualReply({ adminChatId, chatRef: m[1], text: m[2], settings });
+    await manualReply({ adminChatId, chatRef: m[1], text: m[2], user });
     return;
   }
 
   if (cmd === '/pause' || cmd === '/resume') {
-    await clearAdminState(userId);
     const m = args.match(/^(-?\d+)(?:\s+(\d+))?$/);
     if (!m) {
       await sendHint(adminChatId, 'Использование: <code>/pause &lt;id&gt; [минуты]</code>');
       return;
     }
     let chat = await D.getChatById(Number(m[1]));
-    if (!chat) chat = await D.findChatByTgChatId(Number(m[1]));
-    if (!chat) {
+    if (!chat) chat = await D.findChatByTgChatId(Number(m[1]), admin ? 0 : user.id);
+    if (!chat || (!admin && Number(chat.appUserId) !== Number(user.id))) {
       await sendHint(adminChatId, '⚠️ Чат не найден.');
       return;
     }
@@ -507,28 +570,28 @@ export default async function (message) {
       if (chat.isEnabled) {
         const pending = await D.getUnansweredIncoming(chat.id);
         if (pending) {
-          await F.runUnreadReply({ adminChatId, chatId: chat.id, force: false });
+          await F.runUnreadReply({ adminChatId, user, chatId: chat.id, force: false });
         }
       }
     } else {
       const minutes = Math.max(1, Math.min(10080, Number(m[2] || 60)));
       await D.updateChat(chat.id, { pausedUntil: nowSec() + minutes * 60 });
     }
-    await F.sendChatScreen({ adminChatId, chatId: chat.id });
+    await F.sendChatScreen({ adminChatId, user, chatId: chat.id });
     return;
   }
 
   if (cmd === '/id') {
     await api.sendMessage({
       chat_id: adminChatId,
-      text: `Ваш Telegram ID: <code>${userId}</code>\nID этого чата: <code>${adminChatId}</code>\nID администратора в настройках: <code>${esc(String(settings.adminUserId || '—'))}</code>`,
+      text: `Ваш Telegram ID: <code>${userId}</code>\nВнутренний ID: <code>${user.id}</code>\nРоль: <b>${esc(roleLabel(user.role))}</b>\nID чата: <code>${adminChatId}</code>`,
       parse_mode: 'HTML',
     });
     return;
   }
 
   if (cmd) {
-    await sendHint(adminChatId, `Не знаю такую команду.\n\n${cmdList()}`);
+    await sendHint(adminChatId, `Не знаю такую команду.\n\n${cmdList(user)}`);
     return;
   }
 
@@ -537,7 +600,9 @@ export default async function (message) {
       state,
       text,
       message,
-      settings,
+      user,
+      userSettings,
+      globalSettings,
       adminChatId,
       userId,
     });
@@ -546,7 +611,7 @@ export default async function (message) {
 
   await api.sendMessage({
     chat_id: adminChatId,
-    text: `Выберите действие в меню или отправьте команду.\n\n${cmdList()}`,
+    text: `Выберите действие в меню или отправьте команду.\n\n${cmdList(user)}`,
     parse_mode: 'HTML',
     reply_markup: {
       inline_keyboard: [[{ text: '🏠 Меню', callback_data: 'main' }]],

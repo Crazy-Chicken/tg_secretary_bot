@@ -8,11 +8,16 @@ and true. For the full SDK reference (db, Bot API, fetch), see
 ## What this project is
 
 An **AI secretary for Telegram Business**, running on Telegram Serverless. The
-bot connects to a Telegram Business account through **Chat Automation**
+bot connects to Telegram Business accounts through **Chat Automation**
 (Secretary Mode), reads `business_message` updates, replies on behalf of the
-account with `business_connection_id`, and provides an admin panel in its own
-private chat: style, knowledge base, working hours, chats, stats, summaries,
-escalations, and OpenCode settings.
+account with `business_connection_id`, and provides a private panel for each
+user: style, knowledge base, working hours, chats, stats, summaries, and
+escalations.
+
+It is multi-user. Each Telegram user gets a role (`limited`, `unlimited`, or
+`admin`), personal settings, isolated chats/messages/stats, and request/cost
+limits. Admins additionally manage users, roles, blocks, global/per-user limits,
+and the shared OpenCode configuration.
 
 You write JavaScript modules (database schema, shared library code, update
 handlers); the platform runs them in a V8 isolate. The `tgcloud` CLI syncs this
@@ -56,8 +61,9 @@ Key lib modules:
 
 | Module | Responsibility |
 |---|---|
-| `lib/settings.js` | Singleton settings row and admin claim. |
-| `lib/dialogs.js` | Connections, chats, messages, stats, summaries, AI runs. |
+| `lib/settings.js` | Global settings (OpenCode, defaults, cron) and per-user settings. |
+| `lib/users.js` | Users, roles, blocks, per-user/default limits, usage and spend. |
+| `lib/dialogs.js` | Connections, chats, messages, stats, summaries, AI runs (all scoped by `appUserId`). |
 | `lib/opencode.js` | OpenCode chat/models/usage API, session header, base URL. |
 | `lib/prompts.js` | Reply/summary/ask prompts. |
 | `lib/ai.js` | Reply generation, summaries, Q&A, connection test. |
@@ -90,10 +96,23 @@ Business-specific rules that bite:
   `/cron` silently calls `lib/catchup.js` to process expired pauses. This is
   intentionally the only global scan: do not add catch-up calls to every
   message/menu action. No public endpoint and no bot token in GitHub are needed.
-- The owner of the first Telegram Business connection becomes admin. This is
-  deliberate: `allowFirstUserClaim` defaults to false, so a random user who
-  finds the bot cannot claim it. Set `APP.adminTelegramId` in `lib/config.js`
-  to pin one account.
+- The initial admin is `settings.adminUserId` (migrated from the old project)
+  or `APP.adminTelegramId` in `lib/config.js`. If neither is set and there are
+  no users yet, the first user becomes admin to avoid a lockout. New users get
+  the `limited` role.
+- `settings` is global (OpenCode key/model/base, default limits, cron). Personal
+  style/schedule/notifications/retention live in `user_settings`. Use
+  `getGlobalSettings` for admin/OpenCode and `getUserSettings` / `effectiveSettings`
+  for personal screens and business replies.
+- Data isolation is by `app_user_id` on `connections`, `chats`, `messages`,
+  `ai_runs`, and `summaries`. Ordinary users may only access rows matching their
+  `users.id`; admins may inspect any user. Never add an unscoped list/stat query
+  for a user-facing screen.
+- `ai_runs` stores `app_user_id`, tokens, and approximate `cost_usd`. Check
+  `checkUserBudget` before every AI call (replies, summaries, ask) and record the
+  run. Role `unlimited`/`admin` bypasses limits; `is_blocked` always wins.
+- The admin can manage users via `/users` and the `user:*`, `ulim:*`,
+  `adminlim:*` callbacks. Prevent self-demotion/self-block in the UI and handlers.
 
 Only `.js` files under `tgcloud/` (`schema.js`, `lib/`, `handlers/`, `endpoints/`) are deployed
 as code, plus — when `tgcloud.jsonc` names one — the front-end's build folder as

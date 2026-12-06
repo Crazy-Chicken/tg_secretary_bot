@@ -4,12 +4,10 @@ export const APP = {
   name: 'Секретарь',
   version: '1.0.0',
 
-  // Set to your numeric Telegram ID to lock admin access to one account.
-  // 0 means "the owner of the first business connection becomes admin".
+  // Optional: pin one Telegram account as the first administrator.
+  // Otherwise the admin is the migrated settings.adminUserId, or the first
+  // user if the bot has no configured admin.
   adminTelegramId: 0,
-  // Safer default: only a Telegram Business connection can claim admin.
-  // Set to true only for a private bot that nobody else can find.
-  allowFirstUserClaim: false,
 
   defaultBaseUrl: 'https://opencode.ai/inference/go',
   defaultModel: 'deepseek-v4.1-flash',
@@ -96,3 +94,43 @@ export const PERIODS = {
   '30d': { label: 'за 30 дней', seconds: 30 * 24 * 60 * 60 },
   all: { label: 'за всё время', seconds: 0 },
 };
+
+export const ROLES = {
+  limited: {
+    label: 'С лимитами',
+    short: 'лимиты',
+    description: 'Обычный пользователь. Работают общие или персональные лимиты.',
+  },
+  unlimited: {
+    label: 'Без лимитов',
+    short: 'без лимитов',
+    description: 'Пользователь без ограничений по запросам и расходам.',
+  },
+  admin: {
+    label: 'Администратор',
+    short: 'админ',
+    description: 'Полный доступ: пользователи, лимиты, OpenCode и все диалоги.',
+  },
+};
+
+// Prices are per 1M tokens. Used for approximate spend accounting.
+export const MODEL_PRICES = {
+  'hy4-flash': { input: 0.07, output: 0.281 },
+  'mimo-v2.6-flash': { input: 0.14, output: 0.28 },
+  'deepseek-v4.1-flash': { input: 0.15, output: 0.6 },
+  'qwen3.8-flash': { input: 0.15, output: 0.47 },
+  'glm-5.3-flash': { input: 0.15, output: 0.5 },
+  'minimax-m3.1-flash': { input: 0.15, output: 0.6 },
+  'claude-haiku-5-5': { input: 0.1, output: 0.5 },
+  'gpt-6-luna': { input: 0.1, output: 0.5 },
+  'longcat-2.5': { input: 0.3, output: 1.2 },
+  'minimax-m3': { input: 0.3, output: 1.2 },
+  'deepseek-v4-pro': { input: 0.66, output: 1.98 },
+};
+
+export function estimateCost(model, usage = {}) {
+  const price = MODEL_PRICES[model] || MODEL_PRICES[APP.defaultModel] || { input: 0.15, output: 0.6 };
+  const input = Number(usage.in || 0);
+  const output = Number(usage.out || 0);
+  return (input / 1_000_000) * price.input + (output / 1_000_000) * price.output;
+}

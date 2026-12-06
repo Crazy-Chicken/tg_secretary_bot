@@ -6,14 +6,30 @@ import {
   LANGUAGES,
   LENGTHS,
   PERIODS,
+  ROLES,
   TONES,
 } from '../lib/config.js';
-import { claimAdmin, getSettings, updateSettings } from '../lib/settings.js';
+import {
+  getGlobalSettings,
+  getUserSettings,
+  updateGlobalSettings,
+  updateUserSettings,
+} from '../lib/settings.js';
 import { clearAdminState, setAdminState } from '../lib/adminstate.js';
 import * as D from '../lib/dialogs.js';
 import * as F from '../lib/flows.js';
 import * as ui from '../lib/ui.js';
 import { showScreen } from '../lib/screens.js';
+import {
+  clearUserLimits,
+  ensureUser,
+  getUserById,
+  isAdmin,
+  resetUserUsage,
+  setUserBlocked,
+  setUserLimits,
+  setUserRole,
+} from '../lib/users.js';
 import { clip, errorText, esc, nowSec } from '../lib/util.js';
 
 async function answer(queryId, text = '', showAlert = false) {
@@ -39,6 +55,15 @@ async function promptText(adminChatId, text, back = 'main', backLabel = 'Отм�
   });
 }
 
+async function sendHint(adminChatId, text) {
+  await api.sendMessage({
+    chat_id: adminChatId,
+    text,
+    parse_mode: 'HTML',
+    link_preview_options: { is_disabled: true },
+  });
+}
+
 async function showError(adminChatId, error) {
   await api.sendMessage({
     chat_id: adminChatId,
@@ -46,6 +71,13 @@ async function showError(adminChatId, error) {
     parse_mode: 'HTML',
     reply_markup: { inline_keyboard: [[{ text: '🏠 Меню', callback_data: 'main' }]] },
   });
+}
+
+async function canAccessChat(user, id) {
+  const chat = await D.getChatById(Number(id));
+  if (!chat) return null;
+  if (!isAdmin(user) && Number(chat.appUserId) !== Number(user.id)) return null;
+  return chat;
 }
 
 export default async function (query) {
@@ -59,9 +91,13 @@ export default async function (query) {
     return;
   }
 
-  const admin = await claimAdmin(userId);
-  if (!admin) {
+  const user = await ensureUser(query.from);
+  if (!user) {
     await answer(query.id, 'Нет доступа', true);
+    return;
+  }
+  if (user.isBlocked && !isAdmin(user)) {
+    await answer(query.id, 'Доступ заблокирован администратором', true);
     return;
   }
 
@@ -71,7 +107,7 @@ export default async function (query) {
   await answer(query.id);
 
   try {
-    await route({ data, adminChatId, messageId, userId });
+    await route({ data, adminChatId, messageId, userId, user });
   } catch (e) {
     console.error('callback route failed', e);
     try {
@@ -82,35 +118,36 @@ export default async function (query) {
   }
 }
 
-async function route({ data, adminChatId, messageId, userId }) {
+async function route({ data, adminChatId, messageId, userId, user }) {
   const parts = data.split(':');
   const root = parts[0];
   const edit = true;
+  const admin = isAdmin(user);
 
   if (root === 'noop') return;
 
   if (root === 'main') {
-    await F.sendMainScreen({ adminChatId, messageId, edit });
+    await F.sendMainScreen({ adminChatId, messageId, edit, user });
     return;
   }
 
   if (root === 'help') {
-    await F.sendHelpScreen({ adminChatId, messageId, edit });
+    await F.sendHelpScreen({ adminChatId, messageId, edit, user });
     return;
   }
 
   if (root === 'ai' && parts[1] === 'toggle') {
-    const s = await getSettings();
-    await updateSettings({ aiEnabled: !s.aiEnabled });
-    await F.sendMainScreen({ adminChatId, messageId, edit });
+    const s = await getUserSettings(user.id);
+    await updateUserSettings(user.id, { aiEnabled: !s.aiEnabled });
+    await F.sendMainScreen({ adminChatId, messageId, edit, user });
     return;
   }
 
   if (root === 'style') {
-    const s = await getSettings();
+    const s = await getUserSettings(user.id);
     const action = parts[1] || 'menu';
     if (action === 'menu') {
-      await F.sendStyleScreen({ adminChatId, messageId, edit });
+      await F.sendStyleScreen({ adminChatId, messageId, edit, user });
       return;
     }
     if (action === 'tone') {
@@ -198,7 +235,7 @@ async function route({ data, adminChatId, messageId, userId }) {
       return;
     }
     if (action === 'reset') {
-      await updateSettings({
+      await updateUserSettings(user.id, {
         tone: 'friendly',
         language: 'auto',
         replyLength: 'medium',
@@ -208,54 +245,60 @@ async function route({ data, adminChatId, messageId, userId }) {
         instructions: '',
         knowledge: '',
       });
-      await F.sendStyleScreen({ adminChatId, messageId, edit });
+      await F.sendStyleScreen({ adminChatId, messageId, edit, user });
       return;
     }
   }
 
-  if (root === 'tone' || root === 'lang' || root === 'len' || root === 'emoji' || root === 'addr') {
+  if (
+    root === 'tone' ||
+    root === 'lang' ||
+    root === 'len' ||
+    root === 'emoji' ||
+    root === 'addr'
+  ) {
     const value = parts.slice(1).join(':');
-    if (root === 'tone' && TONES[value]) await updateSettings({ tone: value });
-    if (root === 'lang' && LANGUAGES[value]) await updateSettings({ language: value });
-    if (root === 'len' && LENGTHS[value]) await updateSettings({ replyLength: value });
-    if (root === 'emoji' && EMOJIS[value]) await updateSettings({ emoji: value });
-    if (root === 'addr' && ADDRESS_FORMS[value]) await updateSettings({ addressForm: value });
-    await F.sendStyleScreen({ adminChatId, messageId, edit });
+    if (root === 'tone' && TONES[value]) await updateUserSettings(user.id, { tone: value });
+    if (root === 'lang' && LANGUAGES[value]) await updateUserSettings(user.id, { language: value });
+    if (root === 'len' && LENGTHS[value]) await updateUserSettings(user.id, { replyLength: value });
+    if (root === 'emoji' && EMOJIS[value]) await updateUserSettings(user.id, { emoji: value });
+    if (root === 'addr' && ADDRESS_FORMS[value]) await updateUserSettings(user.id, { addressForm: value });
+    await F.sendStyleScreen({ adminChatId, messageId, edit, user });
     return;
   }
 
   if (root === 'work') {
-    const s = await getSettings();
+    const s = await getUserSettings(user.id);
     const action = parts[1] || 'menu';
     if (action === 'menu') {
-      await F.sendScheduleScreen({ adminChatId, messageId, edit });
+      await F.sendScheduleScreen({ adminChatId, messageId, edit, user });
       return;
     }
     if (action === 'toggle') {
-      await updateSettings({ workHoursEnabled: !s.workHoursEnabled });
-      await F.sendScheduleScreen({ adminChatId, messageId, edit });
+      await updateUserSettings(user.id, { workHoursEnabled: !s.workHoursEnabled });
+      await F.sendScheduleScreen({ adminChatId, messageId, edit, user });
       return;
     }
     if (action === 'preset') {
       const preset = parts[2];
       if (preset === '9-18') {
-        await updateSettings({
+        await updateUserSettings(user.id, {
           workHoursEnabled: true,
           workStart: '09:00',
           workEnd: '18:00',
           workDays: '1,2,3,4,5',
         });
       } else if (preset === '10-20') {
-        await updateSettings({
+        await updateUserSettings(user.id, {
           workHoursEnabled: true,
           workStart: '10:00',
           workEnd: '20:00',
           workDays: '1,2,3,4,5,6',
         });
       } else if (preset === '24-7') {
-        await updateSettings({ workHoursEnabled: false });
+        await updateUserSettings(user.id, { workHoursEnabled: false });
       }
-      await F.sendScheduleScreen({ adminChatId, messageId, edit });
+      await F.sendScheduleScreen({ adminChatId, messageId, edit, user });
       return;
     }
     if (action === 'time') {
@@ -286,8 +329,10 @@ async function route({ data, adminChatId, messageId, userId }) {
       return;
     }
     if (action === 'mode') {
-      await updateSettings({ offHoursMode: s.offHoursMode === 'away' ? 'skip' : 'away' });
-      await F.sendScheduleScreen({ adminChatId, messageId, edit });
+      await updateUserSettings(user.id, {
+        offHoursMode: s.offHoursMode === 'away' ? 'skip' : 'away',
+      });
+      await F.sendScheduleScreen({ adminChatId, messageId, edit, user });
       return;
     }
     if (action === 'away') {
@@ -302,57 +347,52 @@ async function route({ data, adminChatId, messageId, userId }) {
   }
 
   if (root === 'notif') {
-    const s = await getSettings();
+    const s = await getUserSettings(user.id);
     const action = parts[1] || 'menu';
     if (action === 'menu') {
-      await F.sendNotificationsScreen({ adminChatId, messageId, edit });
+      await F.sendNotificationsScreen({ adminChatId, messageId, edit, user });
       return;
     }
     if (action === 'limits') {
-      await F.sendLimitsScreen({ adminChatId, messageId, edit });
+      await F.sendMyLimitsScreen({ adminChatId, messageId, edit, user });
       return;
     }
     if (action === 'pause') {
       const values = [0, 30, 60, 120];
       const index = values.indexOf(Number(s.pauseMinutes));
       const next = values[(index + 1) % values.length];
-      await updateSettings({ pauseMinutes: next });
-      await F.sendNotificationsScreen({ adminChatId, messageId, edit });
+      await updateUserSettings(user.id, { pauseMinutes: next });
+      await F.sendNotificationsScreen({ adminChatId, messageId, edit, user });
       return;
     }
-    if (action === 'esc') await updateSettings({ escalationEnabled: !s.escalationEnabled });
-    if (action === 'reply') await updateSettings({ notifyOnAiReply: !s.notifyOnAiReply });
-    if (action === 'error') await updateSettings({ notifyOnError: !s.notifyOnError });
-    if (action === 'digest') await updateSettings({ autoDigestEnabled: !s.autoDigestEnabled });
-    if (action === 'retry') await updateSettings({ autoRetryExpired: !s.autoRetryExpired });
-    await F.sendNotificationsScreen({ adminChatId, messageId, edit });
+    if (action === 'esc') await updateUserSettings(user.id, { escalationEnabled: !s.escalationEnabled });
+    if (action === 'reply') await updateUserSettings(user.id, { notifyOnAiReply: !s.notifyOnAiReply });
+    if (action === 'error') await updateUserSettings(user.id, { notifyOnError: !s.notifyOnError });
+    if (action === 'digest') await updateUserSettings(user.id, { autoDigestEnabled: !s.autoDigestEnabled });
+    await F.sendNotificationsScreen({ adminChatId, messageId, edit, user });
     return;
   }
 
-  if (root === 'lim') {
-    const action = parts[1];
-    const value = Math.max(0, Number(parts[2] || 0));
-    if (action === 'global') await updateSettings({ maxAiCallsPerDay: Math.max(1, value) });
-    if (action === 'chat') await updateSettings({ maxAiRepliesPerChatPerDay: Math.max(1, value) });
-    if (action === 'pause') await updateSettings({ pauseMinutes: value });
-    await F.sendLimitsScreen({ adminChatId, messageId, edit });
+  if (root === 'limits' && parts[1] === 'me') {
+    await F.sendMyLimitsScreen({ adminChatId, messageId, edit, user });
     return;
   }
 
   if (root === 'data') {
+    const s = await getUserSettings(user.id);
     const action = parts[1] || 'menu';
     if (action === 'menu') {
-      await F.sendDataScreen({ adminChatId, messageId, edit });
+      await F.sendDataScreen({ adminChatId, messageId, edit, user });
       return;
     }
     if (action === 'ret') {
       const days = Math.max(0, Number(parts[2] || 0));
-      await updateSettings({ retentionDays: days });
-      await F.sendDataScreen({ adminChatId, messageId, edit });
+      await updateUserSettings(user.id, { retentionDays: days });
+      await F.sendDataScreen({ adminChatId, messageId, edit, user });
       return;
     }
     if (action === 'clear') {
-      const counts = await D.countsOverview();
+      const counts = await D.countsOverview(user.id);
       await showScreen({
         chatId: adminChatId,
         messageId,
@@ -362,8 +402,8 @@ async function route({ data, adminChatId, messageId, userId }) {
       return;
     }
     if (action === 'clear2') {
-      await D.clearAllDialogData();
-      await F.sendDataScreen({ adminChatId, messageId, edit });
+      await D.clearAllDialogData(user.id);
+      await F.sendDataScreen({ adminChatId, messageId, edit, user });
       return;
     }
   }
@@ -374,6 +414,7 @@ async function route({ data, adminChatId, messageId, userId }) {
       messageId,
       page: Number(parts[1] || 0),
       edit,
+      user,
     });
     return;
   }
@@ -382,55 +423,50 @@ async function route({ data, adminChatId, messageId, userId }) {
     const action = parts[1] || '';
     const id = Number(parts[2] || parts[1] || 0);
     if (!action || action === 'view' || /^\d+$/.test(action)) {
-      await F.sendChatScreen({ adminChatId, messageId, chatId: id, edit });
+      await F.sendChatScreen({ adminChatId, messageId, chatId: id, edit, user });
       return;
     }
+    const chat = await canAccessChat(user, id);
+    if (!chat) return;
     if (action === 'ai') {
-      const chat = await D.getChatById(id);
-      let enabledNow = false;
-      if (chat) {
-        enabledNow = !chat.isEnabled;
-        await D.updateChat(chat.id, { isEnabled: enabledNow });
-      }
-      if (enabledNow && chat && Number(chat.pausedUntil || 0) <= nowSec()) {
-        const pending = await D.getUnansweredIncoming(id);
+      const enabledNow = !chat.isEnabled;
+      await D.updateChat(chat.id, { isEnabled: enabledNow });
+      if (enabledNow && Number(chat.pausedUntil || 0) <= nowSec()) {
+        const pending = await D.getUnansweredIncoming(chat.id);
         if (pending) {
-          await F.runUnreadReply({ adminChatId, chatId: id, force: false });
+          await F.runUnreadReply({ adminChatId, user, chatId: chat.id, force: false });
         }
       }
-      await F.sendChatScreen({ adminChatId, messageId, chatId: id, edit });
+      await F.sendChatScreen({ adminChatId, messageId, chatId: chat.id, edit, user });
       return;
     }
     if (action === 'pause') {
       const minutes = Math.max(1, Math.min(10080, Number(parts[3] || 60)));
-      await D.updateChat(id, { pausedUntil: nowSec() + minutes * 60 });
-      await F.sendChatScreen({ adminChatId, messageId, chatId: id, edit });
+      await D.updateChat(chat.id, { pausedUntil: nowSec() + minutes * 60 });
+      await F.sendChatScreen({ adminChatId, messageId, chatId: chat.id, edit, user });
       return;
     }
     if (action === 'resume') {
-      const chat = await D.getChatById(id);
-      await D.updateChat(id, { pausedUntil: 0 });
-      if (chat?.isEnabled) {
-        const pending = await D.getUnansweredIncoming(id);
+      await D.updateChat(chat.id, { pausedUntil: 0 });
+      if (chat.isEnabled) {
+        const pending = await D.getUnansweredIncoming(chat.id);
         if (pending) {
-          await F.runUnreadReply({ adminChatId, chatId: id, force: false });
+          await F.runUnreadReply({ adminChatId, user, chatId: chat.id, force: false });
         }
       }
-      await F.sendChatScreen({ adminChatId, messageId, chatId: id, edit });
+      await F.sendChatScreen({ adminChatId, messageId, chatId: chat.id, edit, user });
       return;
     }
     if (action === 'replyunread') {
-      await F.runUnreadReply({ adminChatId, chatId: id, force: true });
-      await F.sendChatScreen({ adminChatId, messageId, chatId: id, edit });
+      await F.runUnreadReply({ adminChatId, user, chatId: chat.id, force: true });
+      await F.sendChatScreen({ adminChatId, messageId, chatId: chat.id, edit, user });
       return;
     }
     if (action === 'sum') {
-      await F.runSummary({ adminChatId, scope: 'chat', chatId: id, period: '7d' });
+      await F.runSummary({ adminChatId, user, scope: 'chat', chatId: chat.id, period: '7d' });
       return;
     }
     if (action === 'instr') {
-      const chat = await D.getChatById(id);
-      if (!chat) return;
       await setAdminState(userId, 'await_chat_instructions', { chatId: chat.id });
       await promptText(
         adminChatId,
@@ -441,8 +477,6 @@ async function route({ data, adminChatId, messageId, userId }) {
       return;
     }
     if (action === 'clear') {
-      const chat = await D.getChatById(id);
-      if (!chat) return;
       await showScreen({
         chatId: adminChatId,
         messageId,
@@ -452,8 +486,8 @@ async function route({ data, adminChatId, messageId, userId }) {
       return;
     }
     if (action === 'clear2') {
-      await D.clearChatHistory(id);
-      await F.sendChatScreen({ adminChatId, messageId, chatId: id, edit });
+      await D.clearChatHistory(chat.id);
+      await F.sendChatScreen({ adminChatId, messageId, chatId: chat.id, edit, user });
       return;
     }
   }
@@ -464,6 +498,21 @@ async function route({ data, adminChatId, messageId, userId }) {
       messageId,
       period: PERIODS[parts[1]] ? parts[1] : '24h',
       edit,
+      user,
+    });
+    return;
+  }
+
+  if (root === 'ustats' && admin) {
+    const target = await getUserById(Number(parts[1] || 0));
+    if (!target) return;
+    await F.sendStatsScreen({
+      adminChatId,
+      messageId,
+      period: PERIODS[parts[2]] ? parts[2] : '24h',
+      edit,
+      user,
+      targetUser: target,
     });
     return;
   }
@@ -471,12 +520,13 @@ async function route({ data, adminChatId, messageId, userId }) {
   if (root === 'sum') {
     const action = parts[1] || '';
     if (action === 'menu') {
-      await F.sendSummaryMenu({ adminChatId, messageId, edit });
+      await F.sendSummaryMenu({ adminChatId, messageId, edit, user });
       return;
     }
     if (action === 'run') {
       await F.runSummary({
         adminChatId,
+        user,
         scope: 'global',
         period: PERIODS[parts[2]] ? parts[2] : '24h',
       });
@@ -485,6 +535,7 @@ async function route({ data, adminChatId, messageId, userId }) {
     if (action === 'chat') {
       await F.runSummary({
         adminChatId,
+        user,
         scope: 'chat',
         chatId: Number(parts[2] || 0),
         period: '7d',
@@ -494,6 +545,7 @@ async function route({ data, adminChatId, messageId, userId }) {
     if (action === 'chat24') {
       await F.runSummary({
         adminChatId,
+        user,
         scope: 'chat',
         chatId: Number(parts[2] || 0),
         period: '24h',
@@ -503,10 +555,14 @@ async function route({ data, adminChatId, messageId, userId }) {
   }
 
   if (root === 'oc') {
+    if (!admin) {
+      await sendHint(adminChatId, '⚠️ Недостаточно прав.');
+      return;
+    }
     const action = parts[1] || 'menu';
-    const s = await getSettings();
+    const s = await getGlobalSettings();
     if (action === 'menu') {
-      await F.sendOpenCodeScreen({ adminChatId, messageId, edit });
+      await F.sendOpenCodeScreen({ adminChatId, messageId, edit, user });
       return;
     }
     if (action === 'key') {
@@ -533,20 +589,21 @@ async function route({ data, adminChatId, messageId, userId }) {
         messageId,
         page: Number(parts[2] || 0),
         edit,
+        user,
       });
       return;
     }
     if (action === 'set') {
       const id = parts.slice(2).join(':');
       if (id && /^[A-Za-z0-9._:/-]{2,80}$/.test(id)) {
-        await updateSettings({ opencodeModel: id, lastError: '', lastErrorAt: 0 });
+        await updateGlobalSettings({ opencodeModel: id, lastError: '', lastErrorAt: 0 });
       }
-      await F.sendOpenCodeScreen({ adminChatId, messageId, edit });
+      await F.sendOpenCodeScreen({ adminChatId, messageId, edit, user });
       return;
     }
     if (action === 'recommend') {
-      await updateSettings({ opencodeModel: APP.recommendedModel, lastError: '', lastErrorAt: 0 });
-      await F.sendOpenCodeScreen({ adminChatId, messageId, edit });
+      await updateGlobalSettings({ opencodeModel: APP.recommendedModel, lastError: '', lastErrorAt: 0 });
+      await F.sendOpenCodeScreen({ adminChatId, messageId, edit, user });
       return;
     }
     if (action === 'manual') {
@@ -559,16 +616,16 @@ async function route({ data, adminChatId, messageId, userId }) {
       return;
     }
     if (action === 'delete') {
-      await updateSettings({ opencodeApiKey: '', lastError: '', lastErrorAt: 0 });
-      await F.sendOpenCodeScreen({ adminChatId, messageId, edit });
+      await updateGlobalSettings({ opencodeApiKey: '', lastError: '', lastErrorAt: 0 });
+      await F.sendOpenCodeScreen({ adminChatId, messageId, edit, user });
       return;
     }
     if (action === 'test') {
-      await F.runTest({ adminChatId });
+      await F.runTest({ adminChatId, user });
       return;
     }
     if (action === 'usage') {
-      await F.sendOpenCodeScreen({ adminChatId, messageId, edit, withUsage: true });
+      await F.sendOpenCodeScreen({ adminChatId, messageId, edit, user, withUsage: true });
       return;
     }
   }
@@ -576,27 +633,152 @@ async function route({ data, adminChatId, messageId, userId }) {
   if (root === 'adm') {
     const action = parts[1] || '';
     const id = Number(parts[2] || 0);
+    const chat = await canAccessChat(user, id);
+    if (!chat) return;
     if (action === 'reply') {
-      await setAdminState(userId, 'await_manual_reply', { chatId: id });
+      await setAdminState(userId, 'await_manual_reply', { chatId: chat.id });
       await promptText(
         adminChatId,
         `<b>✍️ Ответ в чат</b>\n\nОтправьте текст ответа одним сообщением. Он уйдёт от вашего имени, а AI поставит чат на паузу.`,
-        `chat:${id}`,
+        `chat:${chat.id}`,
         'Отмена',
       );
       return;
     }
     if (action === 'sum') {
-      await F.runSummary({ adminChatId, scope: 'chat', chatId: id, period: '7d' });
+      await F.runSummary({ adminChatId, user, scope: 'chat', chatId: chat.id, period: '7d' });
       return;
     }
     if (action === 'off') {
-      await D.updateChat(id, { isEnabled: false });
-      await F.sendChatScreen({ adminChatId, messageId, chatId: id, edit });
+      await D.updateChat(chat.id, { isEnabled: false });
+      await F.sendChatScreen({ adminChatId, messageId, chatId: chat.id, edit, user });
       return;
     }
   }
 
+  if (root === 'users' && admin) {
+    await F.sendUsersScreen({
+      adminChatId,
+      messageId,
+      page: Number(parts[1] || 0),
+      edit,
+      user,
+    });
+    return;
+  }
+
+  if (root === 'user' && admin) {
+    const action = parts[1] || '';
+    const isPlainId = /^\d+$/.test(action);
+    const targetId = Number(isPlainId ? action : parts[2] || 0);
+    const target = targetId ? await getUserById(targetId) : null;
+    if (!target) return;
+    if (isPlainId) {
+      await F.sendUserScreen({ adminChatId, messageId, targetId: target.id, edit, user });
+      return;
+    }
+    if (action === 'role') {
+      const role = parts[3];
+      if (!ROLES[role]) return;
+      if (Number(target.id) === Number(user.id)) {
+        await sendHint(adminChatId, '⚠️ Нельзя изменить собственную роль.');
+        return;
+      }
+      await setUserRole(target.id, role);
+      await F.sendUserScreen({ adminChatId, messageId, targetId: target.id, edit, user });
+      return;
+    }
+    if (action === 'block') {
+      if (Number(target.id) === Number(user.id)) {
+        await sendHint(adminChatId, '⚠️ Нельзя заблокировать самого себя.');
+        return;
+      }
+      await setUserBlocked(target.id, !target.isBlocked);
+      await F.sendUserScreen({ adminChatId, messageId, targetId: target.id, edit, user });
+      return;
+    }
+    if (action === 'resetusage') {
+      await resetUserUsage(target.id);
+      await F.sendUserScreen({ adminChatId, messageId, targetId: target.id, edit, user });
+      return;
+    }
+    if (action === 'resetlimits') {
+      await clearUserLimits(target.id);
+      await F.sendUserScreen({ adminChatId, messageId, targetId: target.id, edit, user });
+      return;
+    }
+    if (action === 'stats') {
+      await F.sendStatsScreen({
+        adminChatId,
+        messageId,
+        period: '24h',
+        edit,
+        user,
+        targetUser: target,
+      });
+      return;
+    }
+    if (action === 'limits') {
+      await F.sendUserLimitsScreen({
+        adminChatId,
+        messageId,
+        targetId: target.id,
+        edit,
+        user,
+      });
+      return;
+    }
+  }
+
+  if (root === 'ulim' && admin) {
+    const targetId = Number(parts[1] || 0);
+    const field = parts[2] || '';
+    const raw = parts[3] || '';
+    const target = await getUserById(targetId);
+    if (!target) return;
+    const map = {
+      dailyRequests: 'dailyRequestLimit',
+      monthlyRequests: 'monthlyRequestLimit',
+      dailyCost: 'dailyCostLimit',
+      monthlyCost: 'monthlyCostLimit',
+    };
+    const column = map[field];
+    if (!column) return;
+    const value = raw === 'inherit' ? null : Number(raw);
+    if (value !== null && !Number.isFinite(value)) return;
+    await setUserLimits(target.id, { [column]: value });
+    await F.sendUserLimitsScreen({ adminChatId, messageId, targetId: target.id, edit, user });
+    return;
+  }
+
+  if (root === 'adminlimits' && admin) {
+    await F.sendGlobalLimitsScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
+  if (root === 'adminlim' && admin) {
+    const field = parts[1] || '';
+    const raw = parts[2] || '';
+    if (field === 'retry') {
+      const g = await getGlobalSettings();
+      await updateGlobalSettings({ autoRetryExpired: !g.autoRetryExpired });
+      await F.sendGlobalLimitsScreen({ adminChatId, messageId, edit, user });
+      return;
+    }
+    const map = {
+      dreq: 'defaultDailyRequestLimit',
+      mreq: 'defaultMonthlyRequestLimit',
+      dcost: 'defaultDailyCostLimit',
+      mcost: 'defaultMonthlyCostLimit',
+    };
+    const column = map[field];
+    const value = Number(raw);
+    if (!column || !Number.isFinite(value)) return;
+    await updateGlobalSettings({ [column]: value });
+    await F.sendGlobalLimitsScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
   // Unknown callback: fall back to the main menu.
-  await F.sendMainScreen({ adminChatId, messageId, edit });
+  await F.sendMainScreen({ adminChatId, messageId, edit, user });
 }

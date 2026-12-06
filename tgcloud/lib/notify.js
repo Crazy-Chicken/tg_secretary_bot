@@ -1,18 +1,12 @@
 import { api } from 'sdk';
+import { db } from 'sdk/db';
+import { eq } from 'sdk/db';
+import { users as usersTable } from '../schema.js';
 import { APP } from './config.js';
-import { listConnections } from './dialogs.js';
-import { updateSettings } from './settings.js';
+import { updateUser } from './users.js';
 import { clip, errorText, esc, nowSec } from './util.js';
 
-export async function adminChatId(settings) {
-  if (settings?.adminUserId) return Number(settings.adminUserId);
-  const conns = await listConnections();
-  const active = conns.find((c) => c.isEnabled && c.userChatId);
-  return active ? Number(active.userChatId) : 0;
-}
-
-export async function notifyAdmin(settings, text, keyboard) {
-  const chatId = await adminChatId(settings);
+async function send(chatId, text, keyboard) {
   if (!chatId) return false;
   try {
     await api.sendMessage({
@@ -24,13 +18,26 @@ export async function notifyAdmin(settings, text, keyboard) {
     });
     return true;
   } catch (e) {
-    console.warn('failed to notify admin', e?.description || e?.message || e);
+    console.warn('failed to send notification', e?.description || e?.message || e);
     return false;
   }
 }
 
-export async function notifyEscalation({ settings, chat, text, reason, fromName }) {
-  if (!settings.escalationEnabled) return false;
+export async function notifyUser(user, text, keyboard) {
+  return send(Number(user?.tgId || 0), text, keyboard);
+}
+
+export async function notifyAdmins(text, keyboard) {
+  const admins = await db.select().from(usersTable).where(eq(usersTable.role, 'admin')).all();
+  let sent = 0;
+  for (const admin of admins) {
+    if (await send(admin.tgId, text, keyboard)) sent += 1;
+  }
+  return sent;
+}
+
+export async function notifyEscalation({ user, settings, chat, text, reason, fromName }) {
+  if (!settings?.escalationEnabled) return false;
   const keyboard = [
     [
       { text: '✍️ Ответить', callback_data: `adm:reply:${chat.id}` },
@@ -38,7 +45,7 @@ export async function notifyEscalation({ settings, chat, text, reason, fromName 
     ],
     [{ text: '🔕 Выключить AI в чате', callback_data: `adm:off:${chat.id}` }],
   ];
-  const body = `⚠️ <b>Нужен ответ владельца</b>
+  const body = `⚠️ <b>Нужен ответ</b>
 
 <b>Чат:</b> ${esc(chat.title || 'без названия')}${chat.username ? ` (@${esc(chat.username)})` : ''}
 <b>Собеседник:</b> ${esc(fromName || chat.title || '—')}
@@ -47,48 +54,61 @@ export async function notifyEscalation({ settings, chat, text, reason, fromName 
 ${esc(clip(text || '—', 900))}
 
 <b>Причина:</b> ${esc(clip(reason || 'Нужно ваше решение', 400))}`;
-  return notifyAdmin(settings, body, keyboard);
+  return notifyUser(user, body, keyboard);
 }
 
-export async function maybeNotifyError(settings, error, chat = null) {
-  if (!settings?.notifyOnError) return false;
+export async function maybeNotifyError(user, settings, error, chat = null) {
+  if (!user || !settings?.notifyOnError) return false;
   const now = nowSec();
-  if (settings.lastErrorAt && now - Number(settings.lastErrorAt) < APP.errorNoticeCooldownSec) {
+  if (user.lastErrorAt && now - Number(user.lastErrorAt) < APP.errorNoticeCooldownSec) {
     return false;
   }
 
   const chatLine = chat ? `\n<b>Чат:</b> ${esc(chat.title || 'без названия')}` : '';
   const text = `⚠️ <b>Ошибка AI-секретаря</b>${chatLine}\n\n${esc(errorText(error))}`;
-  await updateSettings({
+  await updateUser(user.id, {
     lastError: clip(errorText(error), 500),
     lastErrorAt: now,
   });
-  return notifyAdmin(settings, text, [[{ text: '⚙️ OpenCode', callback_data: 'oc:menu' }]]);
+  const keyboard =
+    user.role === 'admin'
+      ? [[{ text: '⚙️ OpenCode', callback_data: 'oc:menu' }]]
+      : [[{ text: '🏠 Меню', callback_data: 'main' }]];
+  return notifyUser(user, text, keyboard);
 }
 
-export async function maybeLimitNotice(settings, reason, chat) {
+export async function maybeLimitNotice(user, reason, chat = null) {
+  if (!user) return false;
   const now = nowSec();
-  if (settings.lastLimitNoticeAt && now - Number(settings.lastLimitNoticeAt) < 12 * 3600) {
+  if (user.lastLimitNoticeAt && now - Number(user.lastLimitNoticeAt) < 12 * 3600) {
     return false;
   }
-  const why =
-    reason === 'chat'
-      ? 'Достигнут дневной лимит AI-ответов для этого чата.'
-      : 'Достигнут общий дневной лимит AI-ответов.';
-  await updateSettings({ lastLimitNoticeAt: now });
-  return notifyAdmin(
-    settings,
-    `⏸ <b>AI временно не отвечает</b>\n\n${why}\n\nЛимиты можно изменить в настройках.`,
+  const why = {
+    blocked: 'Доступ к AI заблокирован администратором.',
+    daily_requests: 'Исчерпан дневной лимит запросов.',
+    monthly_requests: 'Исчерпан месячный лимит запросов.',
+    daily_cost: 'Исчерпан дневной лимит расходов на API.',
+    monthly_cost: 'Исчерпан месячный лимит расходов на API.',
+    chat: 'Исчерпан дневной лимит AI-ответов в этом чате.',
+  }[reason] || 'Лимит исчерпан.';
+  await updateUser(user.id, { lastLimitNoticeAt: now });
+  const chatLine = chat ? `\n<b>Чат:</b> ${esc(chat.title || 'без названия')}` : '';
+  return notifyUser(
+    user,
+    `⏸ <b>AI временно не отвечает</b>${chatLine}\n\n${esc(why)}\n\nЛимиты можно посмотреть в разделе «Мои лимиты».`,
     [
-      [{ text: '⚙️ Настройки', callback_data: 'main' }, { text: '📊 Статистика', callback_data: 'stats:24h' }],
+      [
+        { text: '📊 Мои лимиты', callback_data: 'limits:me' },
+        { text: '🏠 Меню', callback_data: 'main' },
+      ],
     ],
   );
 }
 
-export async function notifyAiReply(settings, chat, reply) {
-  if (!settings.notifyOnAiReply) return false;
-  return notifyAdmin(
-    settings,
+export async function notifyAiReply(user, settings, chat, reply) {
+  if (!user || !settings?.notifyOnAiReply) return false;
+  return notifyUser(
+    user,
     `🤖 <b>AI ответил</b>\n<b>Чат:</b> ${esc(chat.title || 'без названия')}\n\n${esc(clip(reply, 700))}`,
     [[{ text: 'Открыть чат', callback_data: `chat:${chat.id}` }]],
   );

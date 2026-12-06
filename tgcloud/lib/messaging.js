@@ -44,6 +44,7 @@ export async function sendBusinessText({
       if (newer > 0) await updateChat(chat.id, { unreadCount: newer });
     }
     await insertMessage({
+      appUserId: connection.appUserId || chat.appUserId || 0,
       connectionId: connection.id,
       chatId: chat.id,
       tgChatId: chat.tgChatId,

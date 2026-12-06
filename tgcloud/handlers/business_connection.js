@@ -1,6 +1,7 @@
-import { api } from 'sdk';
-import { claimAdmin, getSettings } from '../lib/settings.js';
+import { effectiveSettings } from '../lib/settings.js';
 import { upsertConnection } from '../lib/dialogs.js';
+import { ensureUser } from '../lib/users.js';
+import { notifyUser } from '../lib/notify.js';
 import { esc } from '../lib/util.js';
 
 function rightsText(rights) {
@@ -9,22 +10,18 @@ function rightsText(rights) {
 }
 
 export default async function (connection) {
-  if (!connection?.id) return;
+  if (!connection?.id || !connection.user?.id) return;
 
-  await upsertConnection(connection);
+  const user = await ensureUser(connection.user);
+  if (!user) return;
 
-  if (connection.is_enabled && connection.user?.id) {
-    await claimAdmin(connection.user.id, { force: true });
-  }
+  await upsertConnection(connection, user.id);
+  const s = await effectiveSettings(user.id);
 
-  const s = await getSettings();
-  const ownerName = [connection.user?.first_name, connection.user?.last_name]
+  const ownerName = [connection.user.first_name, connection.user.last_name]
     .filter(Boolean)
     .join(' ') || 'владелец';
   const rights = connection.rights || {};
-  const chatId = Number(connection.user_chat_id || 0);
-
-  if (!chatId) return;
 
   let text;
   if (connection.is_enabled) {
@@ -33,26 +30,18 @@ export default async function (connection) {
 Владелец: <b>${esc(ownerName)}</b>
 Права: ${rightsText(rights)}
 
-${rights.can_reply ? '' : '⚠️ Включите право «Ответы на сообщения» в настройках автоматизации чатов, иначе AI не сможет отвечать.\n\n'}Настройте стиль, модель и расписание в меню бота. Команда /start открывает панель.`;
+${rights.can_reply ? '' : '⚠️ Включите право «Ответы на сообщения» в настройках автоматизации чатов, иначе AI не сможет отвечать.\n\n'}Настройте стиль, расписание и модель в меню бота. Команда /start открывает панель.`;
   } else {
     text = `⏸ <b>Подключение к аккаунту отключено</b>\n\nAI больше не будет отвечать в этих чатах, пока вы снова не подключите бота в настройках автоматизации чатов.`;
   }
 
-  if (!s.aiEnabled && connection.is_enabled) {
-    text += '\n\nAI сейчас выключен глобально. Включите его в меню бота.';
+  if (user.isBlocked) {
+    text += '\n\n⛔ Ваш доступ к AI заблокирован администратором.';
+  } else if (s && !s.aiEnabled) {
+    text += '\n\nAI сейчас выключен в ваших настройках. Включите его в меню бота.';
+  } else if (s && !s.opencodeApiKey) {
+    text += '\n\n⚙️ OpenCode ещё не настроен администратором. AI не сможет отвечать, пока ключ не добавлен.';
   }
 
-  try {
-    await api.sendMessage({
-      chat_id: chatId,
-      text,
-      parse_mode: 'HTML',
-      link_preview_options: { is_disabled: true },
-      reply_markup: {
-        inline_keyboard: [[{ text: '🏠 Открыть меню', callback_data: 'main' }]],
-      },
-    });
-  } catch (e) {
-    console.warn('failed to notify business connection owner', e?.description || e?.message || e);
-  }
+  await notifyUser(user, text, [[{ text: '🏠 Открыть меню', callback_data: 'main' }]]);
 }

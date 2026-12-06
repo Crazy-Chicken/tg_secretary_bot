@@ -1,4 +1,4 @@
-import { APP } from './config.js';
+import { APP, estimateCost } from './config.js';
 import {
   buildAskMessages,
   buildReplyMessages,
@@ -22,7 +22,7 @@ function normalizeAction(value, reply) {
   return reply ? 'reply' : 'skip';
 }
 
-export async function generateReply({ settings, connection, chat: chatRow, incoming, history }) {
+export async function generateReply({ appUserId, settings, connection, chat: chatRow, incoming, history }) {
   const started = Date.now();
   let result;
   try {
@@ -40,6 +40,7 @@ export async function generateReply({ settings, connection, chat: chatRow, incom
     });
   } catch (e) {
     await recordAiRun({
+      appUserId,
       connectionId: connection?.id,
       chatId: chatRow?.id,
       kind: 'reply',
@@ -87,12 +88,14 @@ export async function generateReply({ settings, connection, chat: chatRow, incom
   const aiSummary = clip(String(parsed?.summary || parsed?.reason || '').trim(), 400);
 
   await recordAiRun({
+    appUserId,
     connectionId: connection?.id,
     chatId: chatRow?.id,
     kind: 'reply',
     model: result.model,
     tokensIn: result.usage?.in || 0,
     tokensOut: result.usage?.out || 0,
+    costUsd: estimateCost(result.model, result.usage),
     latencyMs,
     ok: true,
   });
@@ -113,10 +116,14 @@ export async function generateReply({ settings, connection, chat: chatRow, incom
   };
 }
 
-export async function summarize({ settings, scope = 'global', chat: chatRow = null, period = '24h' }) {
+export async function summarize({ appUserId, settings, scope = 'global', chat: chatRow = null, period = '24h' }) {
   const range = periodRange(period);
-  const effectiveScope = scope === 'chat' && chatRow ? 'chat' : 'global';
+  const effectiveScope =
+    scope === 'chat' && chatRow && (!appUserId || Number(chatRow.appUserId) === Number(appUserId))
+      ? 'chat'
+      : 'global';
   const context = await buildSummaryContext({
+    appUserId,
     chatId: effectiveScope === 'chat' ? chatRow.id : 0,
     from: range.from,
     to: range.to,
@@ -154,6 +161,7 @@ export async function summarize({ settings, scope = 'global', chat: chatRow = nu
     });
   } catch (e) {
     await recordAiRun({
+      appUserId,
       connectionId: chatRow?.connectionId || '',
       chatId: chatRow?.id || 0,
       kind: 'summary',
@@ -167,6 +175,7 @@ export async function summarize({ settings, scope = 'global', chat: chatRow = nu
 
   const text = clip(result.text.trim(), APP.maxSummaryChars);
   await saveSummary({
+    appUserId,
     scope: effectiveScope,
     chatId: effectiveScope === 'chat' ? chatRow.id : 0,
     from: range.from,
@@ -178,12 +187,14 @@ export async function summarize({ settings, scope = 'global', chat: chatRow = nu
     chatsCount: context.chatsCount,
   });
   await recordAiRun({
+    appUserId,
     connectionId: chatRow?.connectionId || '',
     chatId: chatRow?.id || 0,
     kind: 'summary',
     model: result.model,
     tokensIn: result.usage?.in || 0,
     tokensOut: result.usage?.out || 0,
+    costUsd: estimateCost(result.model, result.usage),
     latencyMs: Date.now() - started,
     ok: true,
   });
@@ -199,9 +210,10 @@ export async function summarize({ settings, scope = 'global', chat: chatRow = nu
   };
 }
 
-export async function askAboutDialogs({ settings, question }) {
+export async function askAboutDialogs({ appUserId, settings, question }) {
   const range = periodRange('7d');
   const context = await buildSummaryContext({
+    appUserId,
     from: range.from,
     to: range.to,
     limitChats: 12,
@@ -220,10 +232,11 @@ export async function askAboutDialogs({ settings, question }) {
       messages: buildAskMessages({ context, question: clip(question, 1500) }),
       temperature: 0.2,
       maxTokens: 1000,
-      sessionId: sessionFor('ask', 'admin'),
+      sessionId: sessionFor('ask', appUserId || 'admin'),
     });
   } catch (e) {
     await recordAiRun({
+      appUserId,
       kind: 'ask',
       model: settings.opencodeModel,
       latencyMs: Date.now() - started,
@@ -234,10 +247,12 @@ export async function askAboutDialogs({ settings, question }) {
   }
 
   await recordAiRun({
+    appUserId,
     kind: 'ask',
     model: result.model,
     tokensIn: result.usage?.in || 0,
     tokensOut: result.usage?.out || 0,
+    costUsd: estimateCost(result.model, result.usage),
     latencyMs: Date.now() - started,
     ok: true,
   });
@@ -250,21 +265,24 @@ export async function askAboutDialogs({ settings, question }) {
   };
 }
 
-export async function runConnectionTest(settings) {
+export async function runConnectionTest(settings, appUserId = 0) {
   const started = Date.now();
   try {
     const result = await testConnection(settings);
     await recordAiRun({
+      appUserId,
       kind: 'test',
       model: result.model,
       tokensIn: result.usage?.in || 0,
       tokensOut: result.usage?.out || 0,
+      costUsd: estimateCost(result.model, result.usage),
       latencyMs: result.latencyMs,
       ok: true,
     });
     return { ok: true, ...result };
   } catch (e) {
     await recordAiRun({
+      appUserId,
       kind: 'test',
       model: settings.opencodeModel,
       latencyMs: Date.now() - started,

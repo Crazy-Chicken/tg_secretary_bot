@@ -1,6 +1,11 @@
 import { api } from 'sdk';
 import { APP } from '../lib/config.js';
-import { getSettings } from '../lib/settings.js';
+import { effectiveSettings, getGlobalSettings } from '../lib/settings.js';
+import {
+  checkUserBudget,
+  ensureUser,
+  getUserById,
+} from '../lib/users.js';
 import {
   checkReplyBudget,
   getChatById,
@@ -35,15 +40,16 @@ import {
 async function refreshConnection(bcId) {
   try {
     const fresh = await api.getBusinessConnection({ business_connection_id: bcId });
-    await upsertConnection(fresh);
-    return getConnection(bcId);
+    const user = fresh?.user?.id ? await ensureUser(fresh.user) : null;
+    await upsertConnection(fresh, user?.id || 0);
+    return { connection: await getConnection(bcId), user };
   } catch (e) {
     console.warn('failed to refresh business connection', e?.description || e?.message || e);
-    return null;
+    return { connection: null, user: null };
   }
 }
 
-async function handleOffHours({ settings, connection, chat }) {
+async function handleOffHours({ user, settings, connection, chat }) {
   if (settings.offHoursMode !== 'away' || !settings.awayText) return;
   const now = nowSec();
   if (Number(chat.lastAwayAt || 0) > now - APP.awayCooldownHours * 3600) return;
@@ -67,12 +73,18 @@ export default async function (message) {
   if (message.from?.is_bot) return;
 
   let connection = await getConnection(bcId);
-  if (!connection || !connection.isEnabled || !connection.rights) {
-    connection = await refreshConnection(bcId);
+  let user = connection?.appUserId ? await getUserById(connection.appUserId) : null;
+  if (!connection || !connection.isEnabled || !connection.rights || !user) {
+    const fresh = await refreshConnection(bcId);
+    connection = fresh.connection;
+    user = fresh.user;
   }
-  if (!connection?.isEnabled) return;
+  if (!connection?.isEnabled || !user) return;
 
-  const settings = await getSettings();
+  const settings = await effectiveSettings(user.id);
+  const global = await getGlobalSettings();
+  if (!settings) return;
+
   const isOwner = Boolean(message.from?.id && Number(message.from.id) === Number(connection.userId));
   const direction = isOwner ? 'owner' : 'in';
 
@@ -93,6 +105,7 @@ export default async function (message) {
   const storedText = raw || displayText(message);
 
   const insertedId = await insertMessage({
+    appUserId: user.id,
     connectionId: connection.id,
     chatId: chat.id,
     tgChatId,
@@ -109,9 +122,22 @@ export default async function (message) {
   // Owner wrote manually: the chat is paused for a while, no AI reply.
   if (direction === 'owner') return;
 
-  await maybeCleanup(settings);
+  await maybeCleanup(settings, user.id);
 
+  if (user.isBlocked) {
+    await maybeLimitNotice(user, 'blocked', chat);
+    return;
+  }
   if (!settings.aiEnabled) return;
+  if (!settings.opencodeApiKey) {
+    await maybeNotifyError(
+      user,
+      settings,
+      new Error('OpenCode не настроен администратором. AI не может отвечать.'),
+      chat,
+    );
+    return;
+  }
   if (!connection.rights?.can_reply) return;
   if (!chat.isEnabled) return;
 
@@ -119,13 +145,19 @@ export default async function (message) {
   if (Number(chat.pausedUntil || 0) > now) return;
 
   if (!isWithinWorkHours(settings)) {
-    await handleOffHours({ settings, connection, chat });
+    await handleOffHours({ user, settings, connection, chat });
+    return;
+  }
+
+  const userBudget = await checkUserBudget(user, global);
+  if (!userBudget.ok) {
+    await maybeLimitNotice(user, userBudget.reason, chat);
     return;
   }
 
   const budget = await checkReplyBudget(settings, chat);
   if (!budget.ok) {
-    await maybeLimitNotice(settings, budget.reason, chat);
+    await maybeLimitNotice(user, budget.reason, chat);
     return;
   }
 
@@ -139,6 +171,7 @@ export default async function (message) {
     });
     if (settings.escalationEnabled) {
       await notifyEscalation({
+        user,
         settings,
         chat,
         text: `Клиент отправил ${label} без текста.`,
@@ -161,6 +194,7 @@ export default async function (message) {
   let result;
   try {
     result = await generateReply({
+      appUserId: user.id,
       settings,
       connection,
       chat,
@@ -168,7 +202,7 @@ export default async function (message) {
       history,
     });
   } catch (e) {
-    await maybeNotifyError(settings, e, chat);
+    await maybeNotifyError(user, settings, e, chat);
     return;
   }
 
@@ -188,6 +222,7 @@ export default async function (message) {
 
   if (result.action === 'escalate' || result.needsHuman) {
     await notifyEscalation({
+      user,
       settings,
       chat,
       text: `Клиент: ${storedText}\n\nРешение AI: ${result.reason || result.aiSummary || 'нужен ответ владельца'}`,
@@ -238,9 +273,9 @@ export default async function (message) {
         });
       }
 
-      await notifyAiReply(settings, chat, result.reply);
+      await notifyAiReply(user, settings, chat, result.reply);
     } catch (e) {
-      await maybeNotifyError(settings, e, chat);
+      await maybeNotifyError(user, settings, e, chat);
     }
   }
 }

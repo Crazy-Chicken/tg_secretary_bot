@@ -1,12 +1,28 @@
 import { api } from 'sdk';
 import { APP, PERIODS } from './config.js';
 import * as D from './dialogs.js';
-import { getSettings } from './settings.js';
+import {
+  effectiveSettings,
+  getGlobalSettings,
+  getUserSettings,
+} from './settings.js';
 import { getUsage, listModels } from './opencode.js';
 import { askAboutDialogs, runConnectionTest, summarize } from './ai.js';
 import { retryUnread } from './retry.js';
 import { showScreen } from './screens.js';
 import * as ui from './ui.js';
+import {
+  adminUsersSummary,
+  checkUserBudget,
+  countUsers,
+  effectiveLimits,
+  getUserById,
+  getUserUsage,
+  isAdmin,
+  limitReasonText,
+  listUsersForAdmin,
+} from './users.js';
+import { maybeLimitNotice } from './notify.js';
 import {
   clip,
   errorText,
@@ -15,48 +31,54 @@ import {
   isWithinWorkHours,
 } from './util.js';
 
-export async function sendMainScreen({ adminChatId, messageId, edit = false }) {
-  const s = await getSettings();
-  const [connections, chatsCount, waiting, me] = await Promise.all([
-    D.listConnections(),
-    D.countChats(),
-    D.countWaitingChats(),
+export async function sendMainScreen({ adminChatId, messageId, edit = false, user }) {
+  const [global, s, connections, chatsCount, waiting, me, usage] = await Promise.all([
+    getGlobalSettings(),
+    effectiveSettings(user.id),
+    D.listConnections(user.id),
+    D.countChats(user.id),
+    D.countWaitingChats(user.id),
     api.getMe().catch(() => null),
+    getUserUsage(user),
   ]);
   const screen = ui.mainScreen({
+    user,
     s,
     connections,
     chatsCount,
     waiting,
     businessReady: me ? Boolean(me.can_connect_to_business) : undefined,
+    usage,
+    limits: effectiveLimits(user, global),
+    admin: isAdmin(user),
   });
   return showScreen({ chatId: adminChatId, messageId, screen, edit });
 }
 
-export async function sendStyleScreen({ adminChatId, messageId, edit = false }) {
-  const s = await getSettings();
+export async function sendStyleScreen({ adminChatId, messageId, edit = false, user }) {
+  const s = await getUserSettings(user.id);
   return showScreen({ chatId: adminChatId, messageId, screen: ui.styleScreen(s), edit });
 }
 
-export async function sendChatsScreen({ adminChatId, messageId, page = 0, edit = false }) {
+export async function sendChatsScreen({ adminChatId, messageId, page = 0, edit = false, user }) {
   const pageSize = 6;
   const safePage = Math.max(0, Number(page) || 0);
   const [chats, total, waiting] = await Promise.all([
-    D.listChats(pageSize, safePage * pageSize),
-    D.countChats(),
-    D.countWaitingChats(),
+    D.listChats(user.id, pageSize, safePage * pageSize),
+    D.countChats(user.id),
+    D.countWaitingChats(user.id),
   ]);
   const screen = ui.chatsScreen({ chats, page: safePage, total, waiting });
   return showScreen({ chatId: adminChatId, messageId, screen, edit });
 }
 
-export async function sendChatScreen({ adminChatId, messageId, chatId, edit = false }) {
+export async function sendChatScreen({ adminChatId, messageId, chatId, edit = false, user }) {
   const chat = await D.getChatById(chatId);
-  if (!chat) {
-    return sendMainScreen({ adminChatId, messageId, edit });
+  if (!chat || (!isAdmin(user) && Number(chat.appUserId) !== Number(user.id))) {
+    return sendMainScreen({ adminChatId, messageId, edit, user });
   }
   const [s, stats, recent, pending] = await Promise.all([
-    getSettings(),
+    effectiveSettings(chat.appUserId || user.id),
     D.statsChat(chat.id, '7d'),
     D.getHistory(chat.id, 5),
     D.getUnansweredIncoming(chat.id),
@@ -71,19 +93,36 @@ export async function sendChatScreen({ adminChatId, messageId, chatId, edit = fa
   return showScreen({ chatId: adminChatId, messageId, screen, edit });
 }
 
-export async function sendStatsScreen({ adminChatId, messageId, period = '24h', edit = false }) {
+export async function sendStatsScreen({
+  adminChatId,
+  messageId,
+  period = '24h',
+  edit = false,
+  user,
+  targetUser = null,
+}) {
   const key = PERIODS[period] ? period : '24h';
-  const stats = await D.statsGlobal(key);
+  const scopeUser = targetUser || user;
+  const stats = await D.statsGlobal(key, scopeUser.id);
+  const title = targetUser
+    ? `пользователя ${esc(targetUser.firstName || targetUser.username || targetUser.tgId)}`
+    : undefined;
   return showScreen({
     chatId: adminChatId,
     messageId,
-    screen: ui.statsScreen({ stats, period: key }),
+    screen: ui.statsScreen({
+      stats,
+      period: key,
+      title,
+      backTo: targetUser ? `user:${targetUser.id}` : 'main',
+      periodPrefix: targetUser ? `ustats:${targetUser.id}` : 'stats',
+    }),
     edit,
   });
 }
 
-export async function sendSummaryMenu({ adminChatId, messageId, edit = false }) {
-  const last = await D.latestSummary('global', 0);
+export async function sendSummaryMenu({ adminChatId, messageId, edit = false, user }) {
+  const last = await D.latestSummary(user.id, 'global', 0);
   return showScreen({
     chatId: adminChatId,
     messageId,
@@ -92,8 +131,25 @@ export async function sendSummaryMenu({ adminChatId, messageId, edit = false }) 
   });
 }
 
-export async function sendOpenCodeScreen({ adminChatId, messageId, edit = false, withUsage = false }) {
-  const s = await getSettings();
+export async function sendOpenCodeScreen({
+  adminChatId,
+  messageId,
+  edit = false,
+  withUsage = false,
+  user,
+}) {
+  if (!isAdmin(user)) {
+    return showScreen({
+      chatId: adminChatId,
+      messageId,
+      screen: {
+        text: '⚠️ Недостаточно прав.',
+        keyboard: [[{ text: '🏠 Меню', callback_data: 'main' }]],
+      },
+      edit,
+    });
+  }
+  const s = await getGlobalSettings();
   let usage = null;
   let usageError = '';
   if (withUsage && s.opencodeApiKey) {
@@ -111,8 +167,19 @@ export async function sendOpenCodeScreen({ adminChatId, messageId, edit = false,
   });
 }
 
-export async function sendModelsScreen({ adminChatId, messageId, page = 0, edit = false }) {
-  const s = await getSettings();
+export async function sendModelsScreen({ adminChatId, messageId, page = 0, edit = false, user }) {
+  if (!isAdmin(user)) {
+    return showScreen({
+      chatId: adminChatId,
+      messageId,
+      screen: {
+        text: '⚠️ Недостаточно прав.',
+        keyboard: [[{ text: '🏠 Меню', callback_data: 'main' }]],
+      },
+      edit,
+    });
+  }
+  const s = await getGlobalSettings();
   let models = [];
   let error = '';
   try {
@@ -130,8 +197,6 @@ export async function sendModelsScreen({ adminChatId, messageId, page = 0, edit 
     }));
   }
 
-  // A secretary sees personal messages. Hide models that train on request
-  // data by default; the remaining list is still sorted by price.
   const safeModels = models.filter((m) => !m.training);
   if (safeModels.length) models = safeModels;
 
@@ -155,8 +220,8 @@ export async function sendModelsScreen({ adminChatId, messageId, page = 0, edit 
   });
 }
 
-export async function sendNotificationsScreen({ adminChatId, messageId, edit = false }) {
-  const s = await getSettings();
+export async function sendNotificationsScreen({ adminChatId, messageId, edit = false, user }) {
+  const s = await getUserSettings(user.id);
   return showScreen({
     chatId: adminChatId,
     messageId,
@@ -165,18 +230,129 @@ export async function sendNotificationsScreen({ adminChatId, messageId, edit = f
   });
 }
 
-export async function sendLimitsScreen({ adminChatId, messageId, edit = false }) {
-  const s = await getSettings();
+export async function sendMyLimitsScreen({ adminChatId, messageId, edit = false, user }) {
+  const [global, usage] = await Promise.all([getGlobalSettings(), getUserUsage(user)]);
   return showScreen({
     chatId: adminChatId,
     messageId,
-    screen: ui.limitsScreen(s),
+    screen: ui.myLimitsScreen({
+      user,
+      usage,
+      limits: effectiveLimits(user, global),
+    }),
     edit,
   });
 }
 
-export async function sendScheduleScreen({ adminChatId, messageId, edit = false }) {
-  const s = await getSettings();
+export async function sendGlobalLimitsScreen({ adminChatId, messageId, edit = false, user }) {
+  if (!isAdmin(user)) {
+    return showScreen({
+      chatId: adminChatId,
+      messageId,
+      screen: {
+        text: '⚠️ Недостаточно прав.',
+        keyboard: [[{ text: '🏠 Меню', callback_data: 'main' }]],
+      },
+      edit,
+    });
+  }
+  const global = await getGlobalSettings();
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.globalLimitsScreen(global),
+    edit,
+  });
+}
+
+export async function sendUsersScreen({ adminChatId, messageId, page = 0, edit = false, user }) {
+  if (!isAdmin(user)) {
+    return showScreen({
+      chatId: adminChatId,
+      messageId,
+      screen: {
+        text: '⚠️ Недостаточно прав.',
+        keyboard: [[{ text: '🏠 Меню', callback_data: 'main' }]],
+      },
+      edit,
+    });
+  }
+  const pageSize = 6;
+  const safePage = Math.max(0, Number(page) || 0);
+  const [users, total, summary] = await Promise.all([
+    listUsersForAdmin(pageSize, safePage * pageSize),
+    countUsers(),
+    adminUsersSummary(),
+  ]);
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.usersScreen({ users, page: safePage, total, summary }),
+    edit,
+  });
+}
+
+export async function sendUserScreen({ adminChatId, messageId, targetId, edit = false, user }) {
+  if (!isAdmin(user)) {
+    return showScreen({
+      chatId: adminChatId,
+      messageId,
+      screen: {
+        text: '⚠️ Недостаточно прав.',
+        keyboard: [[{ text: '🏠 Меню', callback_data: 'main' }]],
+      },
+      edit,
+    });
+  }
+  const [target, global] = await Promise.all([getUserById(targetId), getGlobalSettings()]);
+  if (!target) {
+    return sendUsersScreen({ adminChatId, messageId, page: 0, edit, user });
+  }
+  const usage = await getUserUsage(target);
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.userScreen({
+      target,
+      usage,
+      limits: effectiveLimits(target, global),
+      isSelf: Number(target.id) === Number(user.id),
+    }),
+    edit,
+  });
+}
+
+export async function sendUserLimitsScreen({ adminChatId, messageId, targetId, edit = false, user }) {
+  if (!isAdmin(user)) {
+    return showScreen({
+      chatId: adminChatId,
+      messageId,
+      screen: {
+        text: '⚠️ Недостаточно прав.',
+        keyboard: [[{ text: '🏠 Меню', callback_data: 'main' }]],
+      },
+      edit,
+    });
+  }
+  const [target, global] = await Promise.all([getUserById(targetId), getGlobalSettings()]);
+  if (!target) {
+    return sendUsersScreen({ adminChatId, messageId, page: 0, edit, user });
+  }
+  const usage = await getUserUsage(target);
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.userLimitsScreen({
+      target,
+      usage,
+      limits: effectiveLimits(target, global),
+    }),
+    edit,
+  });
+}
+
+export async function sendScheduleScreen({ adminChatId, messageId, edit = false, user }) {
+  const s = await getUserSettings(user.id);
   return showScreen({
     chatId: adminChatId,
     messageId,
@@ -185,8 +361,11 @@ export async function sendScheduleScreen({ adminChatId, messageId, edit = false 
   });
 }
 
-export async function sendDataScreen({ adminChatId, messageId, edit = false }) {
-  const [s, counts] = await Promise.all([getSettings(), D.countsOverview()]);
+export async function sendDataScreen({ adminChatId, messageId, edit = false, user }) {
+  const [s, counts] = await Promise.all([
+    getUserSettings(user.id),
+    D.countsOverview(user.id),
+  ]);
   return showScreen({
     chatId: adminChatId,
     messageId,
@@ -195,41 +374,69 @@ export async function sendDataScreen({ adminChatId, messageId, edit = false }) {
   });
 }
 
-export async function sendHelpScreen({ adminChatId, messageId, edit = false }) {
+export async function sendHelpScreen({ adminChatId, messageId, edit = false, user }) {
   return showScreen({
     chatId: adminChatId,
     messageId,
-    screen: ui.helpScreen(),
+    screen: ui.helpScreen({ admin: isAdmin(user) }),
     edit,
   });
 }
 
-export async function runSummary({ adminChatId, scope = 'global', chatId = 0, period = '24h' }) {
-  const s = await getSettings();
-  if (!s.opencodeApiKey) {
+function noAccessScreen(text) {
+  return {
+    text: `⚠️ <b>${esc(text)}</b>`,
+    keyboard: [[{ text: '🏠 Меню', callback_data: 'main' }]],
+  };
+}
+
+export async function runSummary({ adminChatId, user, scope = 'global', chatId = 0, period = '24h' }) {
+  const global = await getGlobalSettings();
+  if (!global.opencodeApiKey) {
     return showScreen({
       chatId: adminChatId,
       screen: {
-        text: '⚠️ <b>Сначала настройте OpenCode</b>\n\nБез API-ключа AI не сможет собрать сводку.',
-        keyboard: [[{ text: '⚙️ Настроить', callback_data: 'oc:key' }, { text: '🏠 Меню', callback_data: 'main' }]],
+        text: isAdmin(user)
+          ? '⚠️ <b>Сначала настройте OpenCode</b>\n\nБез API-ключа AI не сможет собрать сводку.'
+          : '⚠️ <b>OpenCode не настроен администратором</b>\n\nСводка пока недоступна.',
+        keyboard: [
+          isAdmin(user)
+            ? [
+                { text: '⚙️ Настроить', callback_data: 'oc:key' },
+                { text: '🏠 Меню', callback_data: 'main' },
+              ]
+            : [{ text: '🏠 Меню', callback_data: 'main' }],
+        ],
       },
     });
   }
 
   let chatRow = null;
+  let summaryUser = user;
   if (scope === 'chat') {
     chatRow = await D.getChatById(chatId);
-    if (!chatRow) {
+    if (
+      !chatRow ||
+      (!isAdmin(user) && Number(chatRow.appUserId) !== Number(user.id))
+    ) {
       return showScreen({
         chatId: adminChatId,
-        screen: {
-          text: '⚠️ Чат не найден.',
-          keyboard: [[{ text: '🏠 Меню', callback_data: 'main' }]],
-        },
+        screen: noAccessScreen('Чат не найден.'),
       });
     }
+    summaryUser = (await getUserById(chatRow.appUserId)) || user;
   }
 
+  const budget = await checkUserBudget(summaryUser, global);
+  if (!budget.ok && !isAdmin(user)) {
+    await maybeLimitNotice(summaryUser, budget.reason);
+    return showScreen({
+      chatId: adminChatId,
+      screen: noAccessScreen(limitReasonText(budget.reason)),
+    });
+  }
+
+  const s = await effectiveSettings(summaryUser.id);
   const placeholder = await api.sendMessage({
     chat_id: adminChatId,
     text: '📝 Собираю сводку…',
@@ -237,7 +444,13 @@ export async function runSummary({ adminChatId, scope = 'global', chatId = 0, pe
   });
 
   try {
-    const res = await summarize({ settings: s, scope, chat: chatRow, period });
+    const res = await summarize({
+      appUserId: summaryUser.id,
+      settings: s,
+      scope,
+      chat: chatRow,
+      period,
+    });
     const header =
       scope === 'chat'
         ? `📝 <b>Сводка по чату</b>\n<i>${esc(chatRow.title || 'Без имени')} · ${esc(res.periodLabel)}</i>`
@@ -277,27 +490,26 @@ export async function runSummary({ adminChatId, scope = 'global', chatId = 0, pe
       text: `⚠️ <b>Не удалось собрать сводку</b>\n\n${esc(errorText(e))}`,
       parse_mode: 'HTML',
       reply_markup: {
-        inline_keyboard: [
-          [
-            { text: '⚙️ OpenCode', callback_data: 'oc:menu' },
-            { text: '🏠 Меню', callback_data: 'main' },
-          ],
-        ],
+        inline_keyboard: isAdmin(user)
+          ? [
+              [
+                { text: '⚙️ OpenCode', callback_data: 'oc:menu' },
+                { text: '🏠 Меню', callback_data: 'main' },
+              ],
+            ]
+          : [[{ text: '🏠 Меню', callback_data: 'main' }]],
       },
     });
     return null;
   }
 }
 
-export async function runUnreadReply({ adminChatId, chatId, force = true }) {
+export async function runUnreadReply({ adminChatId, user, chatId, force = true }) {
   const chat = await D.getChatById(chatId);
-  if (!chat) {
+  if (!chat || (!isAdmin(user) && Number(chat.appUserId) !== Number(user.id))) {
     return showScreen({
       chatId: adminChatId,
-      screen: {
-        text: '⚠️ Чат не найден.',
-        keyboard: [[{ text: '🏠 Меню', callback_data: 'main' }]],
-      },
+      screen: noAccessScreen('Чат не найден.'),
     });
   }
 
@@ -316,14 +528,16 @@ export async function runUnreadReply({ adminChatId, chatId, force = true }) {
 
   const reasons = {
     chat_not_found: 'Чат не найден.',
+    no_user: 'Пользователь не найден.',
+    blocked: 'Пользователь заблокирован администратором.',
     connection_off: 'Подключение к аккаунту отключено. Переподключите бота в настройках автоматизации чатов.',
     no_rights: 'Нет права отвечать. Включите «Ответы на сообщения» в настройках автоматизации чатов.',
-    ai_off: 'AI выключен глобально. Включите его в главном меню.',
-    no_key: 'Сначала настройте OpenCode: добавьте API-ключ и выберите модель.',
+    ai_off: 'AI выключен в настройках. Включите его в главном меню.',
+    no_key: 'OpenCode не настроен администратором.',
     chat_off: 'AI выключен в этом чате. Включите его и попробуйте снова.',
     paused: 'Чат на паузе. Снимите паузу и попробуйте снова.',
     off_hours: 'Сейчас нерабочее время. Нажмите «Ответить сейчас», чтобы проигнорировать расписание.',
-    limit: 'Достигнут дневной лимит AI-ответов. Лимиты можно изменить в настройках.',
+    limit: res.limitText || 'Достигнут лимит AI-ответов.',
     too_old: 'Сообщение старше 24 часов — Telegram не разрешит ответить на него.',
     media: 'AI не отвечает на вложения без текста. Владельцу отправлена эскалация.',
     skipped: 'AI решил не отвечать: спам или сообщение не требует ответа.',
@@ -371,15 +585,20 @@ export async function runUnreadReply({ adminChatId, chatId, force = true }) {
   return res;
 }
 
-export async function runAsk({ adminChatId, question }) {
-  const s = await getSettings();
-  if (!s.opencodeApiKey) {
+export async function runAsk({ adminChatId, user, question }) {
+  const [global, s] = await Promise.all([getGlobalSettings(), effectiveSettings(user.id)]);
+  if (!global.opencodeApiKey) {
     return showScreen({
       chatId: adminChatId,
-      screen: {
-        text: '⚠️ <b>Сначала настройте OpenCode</b>',
-        keyboard: [[{ text: '⚙️ Настроить', callback_data: 'oc:key' }, { text: '🏠 Меню', callback_data: 'main' }]],
-      },
+      screen: noAccessScreen('OpenCode не настроен администратором.'),
+    });
+  }
+  const budget = await checkUserBudget(user, global);
+  if (!budget.ok && !isAdmin(user)) {
+    await maybeLimitNotice(user, budget.reason);
+    return showScreen({
+      chatId: adminChatId,
+      screen: noAccessScreen(limitReasonText(budget.reason)),
     });
   }
   const placeholder = await api.sendMessage({
@@ -388,7 +607,7 @@ export async function runAsk({ adminChatId, question }) {
     parse_mode: 'HTML',
   });
   try {
-    const res = await askAboutDialogs({ settings: s, question });
+    const res = await askAboutDialogs({ appUserId: user.id, settings: s, question });
     await api.editMessageText({
       chat_id: adminChatId,
       message_id: placeholder.message_id,
@@ -411,16 +630,24 @@ export async function runAsk({ adminChatId, question }) {
       text: `⚠️ <b>Не удалось ответить</b>\n\n${esc(errorText(e))}`,
       parse_mode: 'HTML',
       reply_markup: {
-        inline_keyboard: [
-          [{ text: '⚙️ OpenCode', callback_data: 'oc:menu' }, { text: '🏠 Меню', callback_data: 'main' }],
-        ],
+        inline_keyboard: isAdmin(user)
+          ? [
+              [{ text: '⚙️ OpenCode', callback_data: 'oc:menu' }, { text: '🏠 Меню', callback_data: 'main' }],
+            ]
+          : [[{ text: '🏠 Меню', callback_data: 'main' }]],
       },
     });
   }
 }
 
-export async function runTest({ adminChatId }) {
-  const s = await getSettings();
+export async function runTest({ adminChatId, user }) {
+  if (!isAdmin(user)) {
+    return showScreen({
+      chatId: adminChatId,
+      screen: noAccessScreen('Недостаточно прав.'),
+    });
+  }
+  const s = await getGlobalSettings();
   if (!s.opencodeApiKey) {
     return showScreen({
       chatId: adminChatId,
@@ -436,7 +663,7 @@ export async function runTest({ adminChatId }) {
     parse_mode: 'HTML',
   });
   try {
-    const res = await runConnectionTest(s);
+    const res = await runConnectionTest(s, user.id);
     await api.editMessageText({
       chat_id: adminChatId,
       message_id: placeholder.message_id,

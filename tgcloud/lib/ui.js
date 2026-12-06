@@ -5,6 +5,7 @@ import {
   LANGUAGES,
   LENGTHS,
   PERIODS,
+  ROLES,
   TONES,
 } from './config.js';
 import {
@@ -36,7 +37,20 @@ function usageText(usage) {
     .join(' · ');
 }
 
-export function mainScreen({ s, connections, chatsCount, waiting, businessReady }) {
+const money = (value) => `$${(Number(value) || 0).toFixed(2)}`;
+const limitValue = (value) => (Number(value) === -1 ? '∞' : num(value));
+
+export function mainScreen({
+  user,
+  s,
+  connections,
+  chatsCount,
+  waiting,
+  businessReady,
+  usage,
+  limits,
+  admin,
+}) {
   const hasKey = Boolean(s.opencodeApiKey);
   const active = (connections || []).filter((c) => c.isEnabled);
   const connText = active.length
@@ -51,33 +65,47 @@ export function mainScreen({ s, connections, chatsCount, waiting, businessReady 
     ? '⏸ выключен'
     : hasKey
       ? '✅ включён'
-      : '⚠️ включён, но OpenCode не настроен';
-
+      : '⚠️ включён, но OpenCode не настроен администратором';
   const modeWarning = businessReady === false
     ? '\n⚠️ <b>Secretary Mode выключен.</b> В @BotFather откройте бота → Mode Settings → Secretary Mode.\n'
     : '';
+  const role = ROLES[user.role] || { label: user.role };
+  const day = usage?.day || { requests: 0, cost: 0 };
+  const month = usage?.month || { requests: 0, cost: 0 };
+  const limitText = limits?.unlimited
+    ? '<b>без лимитов</b>'
+    : limits
+      ? `день <b>${num(day.requests)}/${limitValue(limits.dailyRequests)}</b> · месяц <b>${money(month.cost)}/${limits.monthlyCost === -1 ? '∞' : money(limits.monthlyCost)}</b>`
+      : '—';
 
   const text = `<b>🤖 AI-секретарь</b>
 
-Статус: ${status}
+Роль: <b>${esc(role.label)}</b>
+Статус AI: ${status}
 ${modeWarning}Подключение: ${connText}
 Чатов: <b>${num(chatsCount)}</b> · Ждут ответа: <b>${num(waiting)}</b>
-Модель: <code>${esc(s.opencodeModel || '—')}</code>
-OpenCode: ${hasKey ? '✅ ключ сохранён' : '❌ ключ не задан'}
+Лимиты: ${limitText}
+${admin ? `Модель: <code>${esc(s.opencodeModel || '—')}</code>\nOpenCode: ${hasKey ? '✅ ключ сохранён' : '❌ ключ не задан'}` : ''}
 
 <i>Выберите раздел:</i>`;
 
   const keyboard = [];
-  if (!hasKey) {
+  if (admin && !hasKey) {
     keyboard.push([btn('⚙️ Настроить OpenCode', 'oc:key')]);
   }
   keyboard.push(
     [btn(s.aiEnabled ? '⏸ Выключить AI' : '▶️ Включить AI', 'ai:toggle'), btn('📊 Статистика', 'stats:24h')],
     [btn(`💬 Чаты${waiting ? ` (${waiting})` : ''}`, 'chats:0'), btn('📝 Сводка', 'sum:menu')],
     [btn('✍️ Стиль ответов', 'style:menu'), btn('🕐 Расписание', 'work:menu')],
-    [btn('⚙️ OpenCode', 'oc:menu'), btn('🔔 Уведомления', 'notif:menu')],
-    [btn('🗂 Данные', 'data:menu'), btn('❓ Помощь', 'help')],
+    [btn('🔔 Уведомления', 'notif:menu'), btn('🗂 Данные', 'data:menu')],
+    [btn('💳 Мои лимиты', 'limits:me'), btn('❓ Помощь', 'help')],
   );
+  if (admin) {
+    keyboard.push(
+      [btn('👥 Пользователи', 'users:0'), btn('⚙️ OpenCode', 'oc:menu')],
+      [btn('🌐 Общие лимиты', 'adminlimits:menu')],
+    );
+  }
 
   return { text, keyboard };
 }
@@ -238,7 +266,7 @@ export function confirmClearChat(chat) {
   };
 }
 
-export function statsScreen({ stats, period, title }) {
+export function statsScreen({ stats, period, title, backTo = 'main', periodPrefix = 'stats' }) {
   const label = PERIODS[period]?.label || stats.period;
   const outgoing = (stats.ai || 0) + (stats.owner || 0);
   const topics = stats.topics?.length
@@ -282,14 +310,14 @@ ${timeline ? `<b>Входящие по времени (UTC)</b>\n<pre>${esc(time
     text,
     keyboard: [
       [
-        btn(`${check(period === '24h')}24 часа`, 'stats:24h'),
-        btn(`${check(period === '7d')}7 дней`, 'stats:7d'),
+        btn(`${check(period === '24h')}24 часа`, `${periodPrefix}:24h`),
+        btn(`${check(period === '7d')}7 дней`, `${periodPrefix}:7d`),
       ],
       [
-        btn(`${check(period === '30d')}30 дней`, 'stats:30d'),
-        btn(`${check(period === 'all')}Всё время`, 'stats:all'),
+        btn(`${check(period === '30d')}30 дней`, `${periodPrefix}:30d`),
+        btn(`${check(period === 'all')}Всё время`, `${periodPrefix}:all`),
       ],
-      back('main'),
+      back(backTo),
     ],
   };
 }
@@ -388,36 +416,193 @@ export function notificationsScreen(s) {
 Уведомлять о каждом AI-ответе: <b>${s.notifyOnAiReply ? 'да' : 'нет'}</b>
 Уведомлять об ошибках: <b>${s.notifyOnError ? 'да' : 'нет'}</b>
 Автосводка при заходе раз в 24 часа: <b>${s.autoDigestEnabled ? 'включена' : 'выключена'}</b>
-Догонять просроченные паузы: <b>${s.autoRetryExpired ? 'включено' : 'выключено'}</b>
 
 Пауза после вашего ответа: <b>${s.pauseMinutes ? `${s.pauseMinutes} мин` : 'выключена'}</b>
 
-<i>Когда вы отвечаете в чате вручную, AI замолкает на это время. После окончания паузы зависшее сообщение обработает cron из GitHub Actions (раз в 30 минут) или кнопка «Ответить на непрочитанное». Эскалации приходят, когда AI не уверен, вопрос требует владельца или клиент прислал вложение без текста.</i>`,
+<i>Когда вы отвечаете в чате вручную, AI замолкает на это время. После окончания паузы зависшее сообщение обработает cron из GitHub Actions или кнопка «Ответить на непрочитанное». Эскалации приходят, когда AI не уверен, вопрос требует владельца или клиент прислал вложение без текста.</i>`,
     keyboard: [
       [btn(`Эскалации: ${s.escalationEnabled ? 'вкл' : 'выкл'}`, 'notif:esc'), btn(`AI-ответы: ${s.notifyOnAiReply ? 'вкл' : 'выкл'}`, 'notif:reply')],
       [btn(`Ошибки: ${s.notifyOnError ? 'вкл' : 'выкл'}`, 'notif:error'), btn(`Автосводка: ${s.autoDigestEnabled ? 'вкл' : 'выкл'}`, 'notif:digest')],
-      [btn(`Догонять паузы: ${s.autoRetryExpired ? 'вкл' : 'выкл'}`, 'notif:retry')],
-      [btn(`Пауза: ${s.pauseMinutes ? `${s.pauseMinutes} мин` : 'выкл'}`, 'notif:pause'), btn('📉 Лимиты AI', 'notif:limits')],
+      [btn(`Пауза: ${s.pauseMinutes ? `${s.pauseMinutes} мин` : 'выкл'}`, 'notif:pause')],
       back('main'),
     ],
   };
 }
 
-export function limitsScreen(s) {
+function usageAndLimitsText(usage, limits) {
+  const day = usage?.day || { requests: 0, tokensIn: 0, tokensOut: 0, cost: 0 };
+  const month = usage?.month || { requests: 0, tokensIn: 0, tokensOut: 0, cost: 0 };
+  const limitLine = !limits || limits.unlimited
+    ? '<b>без лимитов</b>'
+    : `Запросы: день <b>${num(day.requests)}/${limitValue(limits.dailyRequests)}</b>, месяц <b>${num(month.requests)}/${limitValue(limits.monthlyRequests)}</b>
+Расход: день <b>${money(day.cost)}/${limits.dailyCost === -1 ? '∞' : money(limits.dailyCost)}</b>, месяц <b>${money(month.cost)}/${limits.monthlyCost === -1 ? '∞' : money(limits.monthlyCost)}</b>`;
+  return `<b>За 24 часа</b>
+Запросов: ${num(day.requests)} · токенов: ${num(day.tokensIn + day.tokensOut)} · расход: ${money(day.cost)}
+
+<b>За 30 дней</b>
+Запросов: ${num(month.requests)} · токенов: ${num(month.tokensIn + month.tokensOut)} · расход: ${money(month.cost)}
+
+<b>Лимиты</b>
+${limitLine}`;
+}
+
+export function myLimitsScreen({ user, usage, limits }) {
+  const role = ROLES[user.role] || { label: user.role };
   return {
-    text: `<b>📉 Лимиты AI</b>
+    text: `<b>💳 Мои лимиты</b>
 
-Вызовов AI в сутки: <b>${num(s.maxAiCallsPerDay)}</b>
-Ответов AI в сутки на один чат: <b>${num(s.maxAiRepliesPerChatPerDay)}</b>
-Пауза после ответа владельца: <b>${s.pauseMinutes ? `${s.pauseMinutes} мин` : 'выключена'}</b>
-Сообщений контекста: <b>${num(s.maxContextMessages)}</b>
+Роль: <b>${esc(role.label)}</b>
+${user.isBlocked ? '⛔ Доступ заблокирован администратором.\n\n' : ''}${usageAndLimitsText(usage, limits)}
 
-<i>Лимиты защищают от неожиданного расхода. При достижении лимита бот пришлёт уведомление и перестанет отвечать до следующего дня.</i>`,
+<i>Лимиты задаёт администратор. При исчерпании AI перестаёт отвечать до сброса или нового периода.</i>`,
     keyboard: [
-      [btn(`${check(s.maxAiCallsPerDay === 100)}100/сутки`, 'lim:global:100'), btn(`${check(s.maxAiCallsPerDay === 300)}300/сутки`, 'lim:global:300'), btn(`${check(s.maxAiCallsPerDay === 1000)}1000/сутки`, 'lim:global:1000')],
-      [btn(`${check(s.maxAiRepliesPerChatPerDay === 20)}20/чат`, 'lim:chat:20'), btn(`${check(s.maxAiRepliesPerChatPerDay === 60)}60/чат`, 'lim:chat:60'), btn(`${check(s.maxAiRepliesPerChatPerDay === 200)}200/чат`, 'lim:chat:200')],
-      [btn(`${check(s.pauseMinutes === 0)}Без паузы`, 'lim:pause:0'), btn(`${check(s.pauseMinutes === 30)}30 мин`, 'lim:pause:30'), btn(`${check(s.pauseMinutes === 60)}60 мин`, 'lim:pause:60'), btn(`${check(s.pauseMinutes === 120)}120 мин`, 'lim:pause:120')],
-      back('notif:menu'),
+      [btn('📊 Статистика', 'stats:24h'), btn('🏠 Меню', 'main')],
+    ],
+  };
+}
+
+export function globalLimitsScreen(g) {
+  return {
+    text: `<b>🌐 Общие лимиты</b>
+
+Значения по умолчанию для пользователей с ролью «С лимитами». Персональные лимиты пользователя имеют приоритет.
+
+Дневной лимит запросов: <b>${limitValue(g.defaultDailyRequestLimit)}</b>
+Месячный лимит запросов: <b>${limitValue(g.defaultMonthlyRequestLimit)}</b>
+Дневной лимит расходов: <b>${g.defaultDailyCostLimit === -1 ? '∞' : money(g.defaultDailyCostLimit)}</b>
+Месячный лимит расходов: <b>${g.defaultMonthlyCostLimit === -1 ? '∞' : money(g.defaultMonthlyCostLimit)}</b>
+
+Догон просроченных пауз: <b>${g.autoRetryExpired ? 'включён' : 'выключен'}</b>
+<i>Догон выполняется cron из GitHub Actions раз в 30 минут.</i>`,
+    keyboard: [
+      [btn(`${check(g.defaultDailyRequestLimit === 50)}50`, 'adminlim:dreq:50'), btn(`${check(g.defaultDailyRequestLimit === 100)}100`, 'adminlim:dreq:100'), btn(`${check(g.defaultDailyRequestLimit === 500)}500`, 'adminlim:dreq:500'), btn(`${check(g.defaultDailyRequestLimit === -1)}∞`, 'adminlim:dreq:-1')],
+      [btn(`${check(g.defaultMonthlyRequestLimit === 500)}500`, 'adminlim:mreq:500'), btn(`${check(g.defaultMonthlyRequestLimit === 2000)}2000`, 'adminlim:mreq:2000'), btn(`${check(g.defaultMonthlyRequestLimit === 10000)}10000`, 'adminlim:mreq:10000'), btn(`${check(g.defaultMonthlyRequestLimit === -1)}∞`, 'adminlim:mreq:-1')],
+      [btn(`${check(g.defaultDailyCostLimit === 1)}$1`, 'adminlim:dcost:1'), btn(`${check(g.defaultDailyCostLimit === 2)}$2`, 'adminlim:dcost:2'), btn(`${check(g.defaultDailyCostLimit === 5)}$5`, 'adminlim:dcost:5'), btn(`${check(g.defaultDailyCostLimit === -1)}∞`, 'adminlim:dcost:-1')],
+      [btn(`${check(g.defaultMonthlyCostLimit === 10)}$10`, 'adminlim:mcost:10'), btn(`${check(g.defaultMonthlyCostLimit === 20)}$20`, 'adminlim:mcost:20'), btn(`${check(g.defaultMonthlyCostLimit === 50)}$50`, 'adminlim:mcost:50'), btn(`${check(g.defaultMonthlyCostLimit === -1)}∞`, 'adminlim:mcost:-1')],
+      [btn(`Догон пауз: ${g.autoRetryExpired ? 'вкл' : 'выкл'}`, 'adminlim:retry')],
+      back('main'),
+    ],
+  };
+}
+
+export function usersScreen({ users, page, total, summary }) {
+  const pageSize = 6;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = Math.min(Math.max(0, page), totalPages - 1);
+  const rows = [];
+  const lines = users.map((u, index) => {
+    const role = ROLES[u.role]?.short || u.role;
+    const day = u.usage?.day || { requests: 0, cost: 0 };
+    const month = u.usage?.month || { requests: 0, cost: 0 };
+    rows.push([
+      btn(
+        `${safePage * pageSize + index + 1}. ${shortName(u.firstName || u.username || String(u.tgId), 22)} · ${role}${u.isBlocked ? ' ⛔' : ''}`,
+        `user:${u.id}`,
+      ),
+    ]);
+    return `${safePage * pageSize + index + 1}. <b>${esc(shortName(u.firstName || u.username || String(u.tgId), 30))}</b>${u.username ? ` @${esc(u.username)}` : ''}
+   ${esc(role)} · 24ч: ${num(day.requests)} запр. / ${money(day.cost)} · 30д: ${money(month.cost)}${u.isBlocked ? ' · ⛔' : ''}`;
+  });
+
+  const nav = [];
+  if (totalPages > 1) {
+    nav.push(btn('⬅️', safePage > 0 ? `users:${safePage - 1}` : 'noop'));
+    nav.push(btn(`${safePage + 1}/${totalPages}`, 'noop'));
+    nav.push(btn('➡️', safePage < totalPages - 1 ? `users:${safePage + 1}` : 'noop'));
+  }
+  if (nav.length) rows.push(nav);
+  rows.push(back('main'));
+
+  return {
+    text: `<b>👥 Пользователи</b>
+
+Всего: <b>${num(summary.total)}</b> · админов: ${num(summary.admins)} · без лимитов: ${num(summary.unlimited)} · заблокировано: ${num(summary.blocked)}
+
+${lines.length ? lines.join('\n\n') : '<i>Пользователей пока нет.</i>'}
+
+<i>Нажмите на пользователя, чтобы изменить роль, лимиты или блокировку.</i>`,
+    keyboard: rows,
+  };
+}
+
+export function userScreen({ target, usage, limits, isSelf }) {
+  const role = ROLES[target.role] || { label: target.role };
+  const created = fmtDateTime(target.createdAt);
+  const lastSeen = fmtRelative(target.lastSeenAt);
+  const roleButtons = [];
+  if (!isSelf) {
+    roleButtons.push([
+      btn(`${check(target.role === 'admin')}👑 Админ`, `user:role:${target.id}:admin`),
+      btn(`${check(target.role === 'unlimited')}♾ Без лимитов`, `user:role:${target.id}:unlimited`),
+      btn(`${check(target.role === 'limited')}📊 С лимитами`, `user:role:${target.id}:limited`),
+    ]);
+  }
+  const keyboard = [
+    ...roleButtons,
+    [
+      btn('📈 Статистика', `user:stats:${target.id}`),
+      btn('💳 Лимиты', `user:limits:${target.id}`),
+    ],
+  ];
+  if (!isSelf) {
+    keyboard.push([
+      btn(target.isBlocked ? '✅ Разблокировать' : '⛔ Заблокировать', `user:block:${target.id}`),
+    ]);
+    keyboard.push([
+      btn('♻️ Сбросить расход', `user:resetusage:${target.id}`),
+      btn('↩️ Сбросить лимиты', `user:resetlimits:${target.id}`),
+    ]);
+  }
+  keyboard.push(back('users:0', '⬅️ К пользователям'));
+
+  return {
+    text: `<b>👤 ${esc([target.firstName, target.lastName].filter(Boolean).join(' ') || target.username || target.tgId)}</b>
+${target.username ? `@${esc(target.username)} · ` : ''}TG ID <code>${target.tgId}</code> · внутр. <code>${target.id}</code>
+
+Роль: <b>${esc(role.label)}</b>
+Статус: <b>${target.isBlocked ? '⛔ заблокирован' : 'активен'}</b>
+Создан: ${esc(created)} · был: ${esc(lastSeen)}
+${isSelf ? '\n<i>Это вы. Свою роль и блокировку изменить нельзя.</i>\n' : ''}
+${target.lastError ? `\n⚠️ Последняя ошибка: <i>${esc(clip(target.lastError, 250))}</i>\n` : ''}
+${usageAndLimitsText(usage, limits)}`,
+    keyboard,
+  };
+}
+
+export function userLimitsScreen({ target, usage, limits }) {
+  const rawField = {
+    dailyRequests: 'dailyRequestLimit',
+    monthlyRequests: 'monthlyRequestLimit',
+    dailyCost: 'dailyCostLimit',
+    monthlyCost: 'monthlyCostLimit',
+  };
+  const currentOf = (field) => target[rawField[field]];
+  const preset = (field, value, label) =>
+    btn(`${check(Number(currentOf(field)) === value)}${label}`, `ulim:${target.id}:${field}:${value}`);
+  const inheritBtn = (field) =>
+    btn(`${check(currentOf(field) === null || currentOf(field) === undefined)}Наследовать`, `ulim:${target.id}:${field}:inherit`);
+  const role = ROLES[target.role] || { label: target.role };
+  return {
+    text: `<b>💳 Лимиты пользователя</b>
+
+${esc(target.firstName || target.username || target.tgId)} · роль: <b>${esc(role.label)}</b>
+${target.role === 'admin' || target.role === 'unlimited' ? '<i>Для этой роли лимиты не применяются.</i>\n\n' : ''}${usageAndLimitsText(usage, limits)}
+
+<i>«Наследовать» сбрасывает персональный лимит и использует общие значения. ∞ — без ограничения.</i>`,
+    keyboard: [
+      [btn('Дневные запросы', 'noop')],
+      [preset('dailyRequests', 20, '20'), preset('dailyRequests', 50, '50'), preset('dailyRequests', 100, '100'), preset('dailyRequests', 500, '500')],
+      [preset('dailyRequests', -1, '∞'), inheritBtn('dailyRequests')],
+      [btn('Месячные запросы', 'noop')],
+      [preset('monthlyRequests', 500, '500'), preset('monthlyRequests', 2000, '2000'), preset('monthlyRequests', 10000, '10000'), preset('monthlyRequests', -1, '∞')],
+      [inheritBtn('monthlyRequests')],
+      [btn('Дневной расход', 'noop')],
+      [preset('dailyCost', 1, '$1'), preset('dailyCost', 2, '$2'), preset('dailyCost', 5, '$5'), preset('dailyCost', 20, '$20')],
+      [preset('dailyCost', -1, '∞'), inheritBtn('dailyCost')],
+      [btn('Месячный расход', 'noop')],
+      [preset('monthlyCost', 10, '$10'), preset('monthlyCost', 20, '$20'), preset('monthlyCost', 50, '$50'), preset('monthlyCost', 200, '$200')],
+      [preset('monthlyCost', -1, '∞'), inheritBtn('monthlyCost')],
+      back(`user:${target.id}`, '⬅️ К пользователю'),
     ],
   };
 }
@@ -480,7 +665,7 @@ export function confirmClearAll(counts) {
   };
 }
 
-export function helpScreen() {
+export function helpScreen({ admin = false } = {}) {
   return {
     text: `<b>❓ Как это работает</b>
 
@@ -488,7 +673,12 @@ export function helpScreen() {
 1. В @BotFather включите <b>Serverless</b> и <b>Secretary Mode</b>.
 2. В Telegram: <b>Настройки → Аккаунт → Автоматизация чатов</b>.
 3. Добавьте бота и разрешите ему отвечать на сообщения.
-4. Настройте OpenCode в разделе ⚙️.
+4. ${admin ? 'Настройте OpenCode в разделе ⚙️.' : 'OpenCode и общие лимиты настраивает администратор.'}
+
+<b>Роли</b>
+• <b>С лимитами</b> — работают общие или персональные лимиты.
+• <b>Без лимитов</b> — запросы и расходы не ограничены.
+• <b>Администратор</b> — управляет пользователями, лимитами и OpenCode.
 
 <b>Что умеет</b>
 • Отвечать в личных чатах от вашего имени в выбранных чатах.
@@ -505,9 +695,9 @@ export function helpScreen() {
 /chats — диалоги
 /ask &lt;вопрос&gt; — вопрос по переписке
 /ai on|off — включить/выключить AI
+/limits — ${admin ? 'общие лимиты' : 'мои лимиты'}
 /reply &lt;id&gt; &lt;текст&gt; — ответить в чат
-/test — проверить OpenCode
-
+${admin ? '/users — пользователи\n/user &lt;tg_id&gt; — карточка пользователя\n/test — проверить OpenCode\n/model — модель OpenCode\n' : ''}
 <b>Ограничения</b>
 • Бот видит только чаты, выбранные в «Автоматизации чатов», и только сообщения после подключения. Историю задним числом Telegram не отдаёт.
 • Ответить можно в течение 24 часов после сообщения клиента.
@@ -515,7 +705,7 @@ export function helpScreen() {
 • AI может ошибаться. Важные вопросы лучше проверять вручную.
 
 <b>Приватность</b>
-Сообщения и ключ OpenCode хранятся в базе Telegram Serverless. Срок хранения можно ограничить в разделе «Данные».`,
+Сообщения и настройки пользователей хранятся в базе Telegram Serverless. Каждый пользователь видит только свои диалоги и статистику. Ключ OpenCode хранится у администратора. Срок хранения можно ограничить в разделе «Данные».`,
     keyboard: [[btn('🏠 В меню', 'main')]],
   };
 }
