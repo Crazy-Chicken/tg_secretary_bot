@@ -109,7 +109,7 @@ ${admin ? `Модель: <code>${esc(s.opencodeModel || '—')}</code>\nOpenCode
     [btn(`💬 Чаты${waiting ? ` (${waiting})` : ''}`, 'chats:0'), btn('📝 Сводка', 'sum:menu')],
     [btn('✍️ Стиль ответов', 'style:menu'), btn('🕐 Расписание', 'work:menu')],
     [btn(`🧠 Контекст: ${num(s.maxContextMessages)}`, 'ctx:menu'), btn('🎛 AI-параметры', 'uaip:menu')],
-    [btn(`🌐 Веб-поиск: ${s.webSearchEnabled ? (global?.webSearchApiKey ? 'вкл' : 'вкл, нет ключа') : 'выкл'}`, 'web:toggle')],
+    [btn(`🌐 Веб-поиск: ${s.webSearchEnabled ? (global?.webSearchApiKey ? 'вкл' : 'вкл, нет ключа') : 'выкл'}`, 'web:toggle'), btn('🧰 MCP', 'mcp:menu')],
     [btn('🔔 Уведомления', 'notif:menu'), btn('🗂 Данные', 'data:menu')],
     [btn('💳 Мои лимиты', 'limits:me'), btn('❓ Помощь', 'help')],
   ];
@@ -184,14 +184,31 @@ OpenCode: ${global.opencodeApiKey ? '✅ ключ сохранён' : '❌ кл�
 Пресеты паузы: <b>${esc(global.pauseMinuteOptions || '0,30,60,120')}</b>
 AI по умолчанию: <b>${reasoningLabel(global.replyReasoningEffort)} / ${Number(global.replyTemperature ?? 0.35).toFixed(2)}</b>
 Веб-поиск: <b>${global.webSearchEnabled ? 'включён' : 'выключен'}</b> · ${webProviderLabel(global.webSearchProvider)} · ${global.webSearchApiKey ? 'ключ задан' : 'ключа нет'}
+MCP-инструменты: <b>${global.mcpEnabled ? 'включены' : 'выключены'}</b>
 
 <i>Здесь только то, что влияет на всех пользователей.</i>`,
     keyboard: [
       [btn('👥 Пользователи', 'users:0'), btn('🌐 Общие лимиты', 'adminlimits:menu')],
       [btn('⚙️ OpenCode', 'oc:menu'), btn('🧠 Пресеты контекста', 'adminctx:menu')],
       [btn('⏸ Пресеты паузы', 'adminpause:menu'), btn('🎛 AI по умолчанию', 'adminai:menu')],
-      [btn('🌐 Веб-поиск', 'adminweb:menu'), btn('▶️ Догнать паузы', 'admin:cron')],
+      [btn('🌐 Веб-поиск', 'adminweb:menu'), btn('🧰 MCP', 'adminmcp:menu')],
+      [btn('▶️ Догнать паузы', 'admin:cron')],
       [btn('⬅️ К разделам', 'admin:home')],
+    ],
+  };
+}
+
+export function adminMcpScreen({ global }) {
+  const enabled = Boolean(global.mcpEnabled);
+  return {
+    text: `<b>🧰 MCP-инструменты</b>
+
+Глобальный доступ: <b>${enabled ? 'включён' : 'выключен'}</b>
+
+<i>Когда доступ включён, пользователи могут добавлять свои MCP-серверы и разрешать AI вызывать их инструменты. Пользователи настраивают URL, заголовки и включение серверов самостоятельно. MCP-серверы могут выполнять внешние действия — включайте доступ только доверенным пользователям.</i>`,
+    keyboard: [
+      [btn(enabled ? '⏸ Выключить MCP' : '▶️ Включить MCP', 'adminmcp:toggle')],
+      back('admin:global', '⬅️ К общим настройкам'),
     ],
   };
 }
@@ -328,6 +345,56 @@ export function userAiParamsScreen({ s, personal }) {
       ...temperatureRows,
       [btn('↩️ Как у админа', 'uaip:reset')],
       back('main'),
+    ],
+  };
+}
+
+export function mcpScreen({ servers = [], enabled = false }) {
+  const rows = servers.map((server) =>
+    btn(
+      `${server.enabled ? '✅' : '⏸'} ${shortName(server.name || server.url, 28)} · ${Array.isArray(server.tools) ? server.tools.length : 0} инстр.`,
+      `mcp:server:${server.id}`,
+    ),
+  );
+  return {
+    text: `<b>🧰 MCP-инструменты</b>
+
+Глобальный доступ: <b>${enabled ? 'включён' : 'выключен'}</b>
+Серверов: <b>${servers.length}</b>
+
+<i>MCP-серверы дают AI дополнительные инструменты: базы данных, API, поиск, календари и т.п. Инструменты вызываются автоматически, когда нужны для ответа. Добавляйте только доверенные серверы.</i>`,
+    keyboard: [
+      ...rows.map((row) => [row]),
+      [btn('➕ Добавить MCP-сервер', 'mcp:add')],
+      back('main'),
+    ],
+  };
+}
+
+export function mcpServerScreen({ server, enabled = false }) {
+  const tools = Array.isArray(server.tools) ? server.tools : [];
+  const toolNames = tools.slice(0, 12).map((t) => `• ${esc(t.name || 'tool')}`).join('\n');
+  const error = server.lastError
+    ? `\n\n⚠️ Последняя ошибка: <i>${esc(clip(server.lastError, 300))}</i>`
+    : '';
+  const headers = server.headers && typeof server.headers === 'object'
+    ? Object.keys(server.headers)
+    : [];
+  return {
+    text: `<b>🧰 MCP-сервер</b>
+
+Название: <b>${esc(server.name || 'без названия')}</b>
+URL: <code>${esc(clip(server.url, 300))}</code>
+Статус: <b>${server.enabled ? 'включён' : 'выключен'}</b>
+Заголовки: <b>${headers.length ? headers.map(esc).join(', ') : 'нет'}</b>
+Инструментов: <b>${tools.length}</b>${toolNames ? `\n\n${toolNames}` : ''}${error}
+
+<i>Глобальный доступ: ${enabled ? 'включён' : 'выключен'}. Если доступ выключен администратором, инструменты не используются.</i>`,
+    keyboard: [
+      [btn('🧪 Обновить инструменты', `mcp:test:${server.id}`)],
+      [btn('🔑 Заголовки', `mcp:headers:${server.id}`), btn(server.enabled ? '⏸ Выключить' : '▶️ Включить', `mcp:toggle:${server.id}`)],
+      [btn('🗑 Удалить сервер', `mcp:del:${server.id}`)],
+      back('mcp:menu'),
     ],
   };
 }

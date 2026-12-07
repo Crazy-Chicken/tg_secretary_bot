@@ -14,6 +14,7 @@ import {
   sessionFor,
   testConnection,
 } from './opencode.js';
+import { chatWithMcpTools } from './mcp-agent.js';
 import { clip, parseJsonLoose, periodRange } from './util.js';
 
 function normalizeAction(value, reply) {
@@ -34,26 +35,48 @@ function replyMaxTokens(effort) {
   return 900;
 }
 
-export async function generateReply({ appUserId, settings, connection, chat: chatRow, incoming, history, webContext, forceReply = false }) {
+export async function generateReply({
+  appUserId,
+  settings,
+  connection,
+  chat: chatRow,
+  incoming,
+  history,
+  webContext,
+  forceReply = false,
+  mcpTools = [],
+  mcpByName = {},
+}) {
   const started = Date.now();
   const effort = replyReasoningEffort(settings);
+  const messages = buildReplyMessages({
+    settings,
+    connection,
+    chat: chatRow,
+    history,
+    incoming,
+    webContext,
+    forceReply,
+  });
+  const options = {
+    temperature: Number(settings.replyTemperature ?? 0.35),
+    maxTokens: replyMaxTokens(effort),
+    reasoningEffort: effort,
+    sessionId: sessionFor('chat', chatRow.id),
+  };
   let result;
   try {
-    result = await chat(settings, {
-      messages: buildReplyMessages({
-        settings,
-        connection,
-        chat: chatRow,
-        history,
-        incoming,
-        webContext,
-        forceReply,
-      }),
-      temperature: Number(settings.replyTemperature ?? 0.35),
-      maxTokens: replyMaxTokens(effort),
-      reasoningEffort: effort,
-      sessionId: sessionFor('chat', chatRow.id),
-    });
+    result = mcpTools.length
+      ? await chatWithMcpTools(settings, {
+          ...options,
+          messages,
+          mcpTools,
+          mcpByName,
+        })
+      : await chat(settings, {
+          ...options,
+          messages,
+        });
   } catch (e) {
     await recordAiRun({
       appUserId,

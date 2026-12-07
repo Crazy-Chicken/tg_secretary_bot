@@ -160,6 +160,7 @@ export async function effectiveSettings(userId) {
     webSearchApiKey: global.webSearchApiKey || '',
     aiEnabled: Boolean(global.aiEnabled && personal.aiEnabled),
     globalAiEnabled: Boolean(global.aiEnabled),
+    mcpEnabled: Boolean(global.mcpEnabled),
     maxContextMessages: Number(
       personal.maxContextMessages ?? global.maxContextMessages ?? APP.maxContextMessages,
     ),

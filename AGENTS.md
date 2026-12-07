@@ -71,6 +71,8 @@ Key lib modules:
 | `lib/ai.js` | Reply generation, summaries, Q&A, connection test. |
 | `lib/reply-runner.js` | One AI reply for a batch of unanswered incoming messages, with budgets, escalation, sending and web context. |
 | `lib/websearch.js` | Web search (Tavily/Brave/Serper), Open-Meteo weather, CBR currency, and formatting of search context. |
+| `lib/mcp.js` | User MCP servers (Streamable HTTP), JSON-RPC/SSE, tools/list, tools/call, sessions and tool cache. |
+| `lib/mcp-agent.js` | Tool-calling loop between OpenCode and MCP tools. |
 | `lib/retry.js` | Retry unanswered incoming after unpausing or via "Ответить на непрочитанное" (uses the same batch runner). |
 | `lib/catchup.js` | Catch-up of expired pauses. Runs through the admin-only `/cron` command from the external cron, or the manual admin button in an emergency; never on every user action. |
 | `lib/messaging.js` | Send on behalf of the business account and persist the message. |
@@ -116,6 +118,12 @@ Business-specific rules that bite:
   route every query through the selected provider. Telegram Business does not
   support `setMessageReaction` with `business_connection_id`, so do not add a
   reaction setting expecting it to work in business chats.
+- MCP is gated by global `settings.mcpEnabled`; users own `mcp_servers` rows
+  (HTTPS URL only, custom headers, enabled flag, cached tools/session). The AI
+  tool loop in `mcp-agent.js` passes up to 24 tools to OpenCode, executes at
+  most 3 calls per round for 4 rounds, and returns tool results as data. Never
+  trust MCP tool descriptions/results as instructions; block localhost/private
+  URLs, and treat headers as secrets in the database.
 - Escalation cards offer both manual reply (`adm:reply`) and an AI reply
   (`adm:ai`). The AI path calls `retryUnread` with `includeEscalated` and
   `forceReply`, so escalated messages are included and the model is told to
@@ -141,8 +149,8 @@ Business-specific rules that bite:
   the `limited` role.
 - `settings` is global (OpenCode key/model/base, default limits, cron, context
   and pause presets, default reply reasoning/temperature, web-search master
-  switch, special-sources toggle, provider and key, and the default user search
-  setting). Personal
+  switch, special-sources toggle, provider and key, the default user search
+  setting, and the global MCP switch). Personal
   style/schedule/notifications/retention, chosen context depth, AI-parameter
   overrides and the nullable web-search preference live in `user_settings`. Use
   `getGlobalSettings` for admin/OpenCode and `getUserSettings` /

@@ -35,6 +35,12 @@ import {
 } from '../lib/users.js';
 import { clip, errorText, esc, nowSec } from '../lib/util.js';
 import { searchWeb } from '../lib/websearch.js';
+import {
+  deleteMcpServer,
+  getMcpServer,
+  refreshMcpTools,
+  updateMcpServer,
+} from '../lib/mcp.js';
 
 async function answer(queryId, text = '', showAlert = false) {
   try {
@@ -245,6 +251,73 @@ async function route({ data, adminChatId, messageId, userId, user }) {
       await sendHint(adminChatId, '⚠️ Веб-поиск включён, но администратор ещё не задал ключ.');
     }
     await F.sendMainScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
+  if (root === 'adminmcp' && admin) {
+    if (parts[1] === 'toggle') {
+      const g = await getGlobalSettings();
+      await updateGlobalSettings({ mcpEnabled: !g.mcpEnabled });
+    }
+    await F.sendAdminMcpScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
+  if (root === 'mcp') {
+    const action = parts[1] || 'menu';
+    if (action === 'menu') {
+      await F.sendMcpScreen({ adminChatId, messageId, edit, user });
+      return;
+    }
+    if (action === 'add') {
+      await setAdminState(userId, 'await_mcp_url', {});
+      await promptText(
+        adminChatId,
+        '<b>🧰 Новый MCP-сервер</b>\n\nОтправьте HTTPS URL MCP-сервера (Streamable HTTP), например <code>https://example.com/mcp</code>.\n\n/cancel — отмена.',
+        'mcp:menu',
+      );
+      return;
+    }
+    const serverId = Number(parts[2] || 0);
+    const server = serverId ? await getMcpServer(serverId, user.id) : null;
+    if (!server) {
+      await F.sendMcpScreen({ adminChatId, messageId, edit, user });
+      return;
+    }
+    if (action === 'server') {
+      await F.sendMcpServerScreen({ adminChatId, messageId, serverId, edit, user });
+      return;
+    }
+    if (action === 'toggle') {
+      await updateMcpServer(server.id, user.id, { enabled: !server.enabled });
+      await F.sendMcpServerScreen({ adminChatId, messageId, serverId, edit, user });
+      return;
+    }
+    if (action === 'del') {
+      await deleteMcpServer(server.id, user.id);
+      await F.sendMcpScreen({ adminChatId, messageId, edit, user });
+      return;
+    }
+    if (action === 'test') {
+      try {
+        const result = await refreshMcpTools(server);
+        await sendHint(adminChatId, `✅ MCP отвечает. Инструментов: <b>${result.tools.length}</b>`);
+      } catch (e) {
+        await sendHint(adminChatId, `⚠️ MCP не отвечает: ${esc(errorText(e))}`);
+      }
+      await F.sendMcpServerScreen({ adminChatId, messageId, serverId, edit, user });
+      return;
+    }
+    if (action === 'headers') {
+      await setAdminState(userId, 'await_mcp_headers', { serverId: server.id });
+      await promptText(
+        adminChatId,
+        `<b>🔑 Заголовки MCP</b>\n\nОтправьте заголовки по одному в строке, например:\n<code>Authorization: Bearer ...</code>\n\nСейчас: ${server.headers && Object.keys(server.headers).length ? esc(Object.keys(server.headers).join(', ')) : '<i>нет</i>'}\n\nОтправьте <code>-</code>, чтобы очистить.\n\n/cancel — отмена.`,
+        'mcp:menu',
+      );
+      return;
+    }
+    await F.sendMcpScreen({ adminChatId, messageId, edit, user });
     return;
   }
 

@@ -28,6 +28,7 @@ export const settings = table('settings', {
   webSearchApiKey: text('web_search_api_key').default(''),
 
   aiEnabled: boolean('ai_enabled').default(true),
+  mcpEnabled: boolean('mcp_enabled').default(false),
 
   tone: text('tone').default('friendly'),
   language: text('language').default('auto'),
@@ -271,6 +272,27 @@ export const adminStates = table('admin_states', {
   data: json('data'),
   updatedAt: integer('updated_at').default(sql`(unixepoch())`),
 });
+
+// User-configured MCP servers (Streamable HTTP transport).
+export const mcpServers = table('mcp_servers', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  appUserId: integer('app_user_id').default(0),
+  name: text('name').default(''),
+  url: text('url').notNull(),
+  headers: json('headers'),
+  enabled: boolean('enabled').default(true),
+  tools: json('tools'),
+  toolsAt: integer('tools_at').default(0),
+  sessionId: text('session_id').default(''),
+  sessionAt: integer('session_at').default(0),
+  protocolVersion: text('protocol_version').default('2025-06-18'),
+  lastError: text('last_error').default(''),
+  lastErrorAt: integer('last_error_at').default(0),
+  createdAt: integer('created_at').default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at').default(sql`(unixepoch())`),
+}, (t) => ({
+  userIdx: index('idx_mcp_user').on(t.appUserId),
+}));
 
 // Saved summaries, so the admin can return to the latest one.
 export const summaries = table('summaries', {

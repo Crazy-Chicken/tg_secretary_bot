@@ -14,6 +14,14 @@ import * as F from '../lib/flows.js';
 import { sendBusinessText } from '../lib/messaging.js';
 import { getUsage, listModels, normalizeBaseUrl } from '../lib/opencode.js';
 import {
+  createMcpServer,
+  getMcpServer,
+  parseMcpHeaders,
+  refreshMcpTools,
+  updateMcpServer,
+  validateMcpUrl,
+} from '../lib/mcp.js';
+import {
   ensureUser,
   getUserByTgId,
   isAdmin,
@@ -234,6 +242,72 @@ async function handleState({
       await clearAdminState(userId);
       await sendHint(adminChatId, `✅ Пресеты сохранены: ${unique.join(', ')}`);
       await F.sendAdminContextScreen({ adminChatId, user });
+      return;
+    }
+
+    case 'await_mcp_url': {
+      const check = validateMcpUrl(text);
+      if (!check.ok) {
+        await sendHint(adminChatId, `⚠️ ${esc(check.error)}\n\nОтправьте другой URL или /cancel.`);
+        return;
+      }
+      const host = check.url.replace(/^https:\/\//i, '').split(/[/:?#]/)[0];
+      const serverId = await createMcpServer(user.id, {
+        name: host || 'MCP',
+        url: check.url,
+        headers: {},
+      });
+      if (!serverId) {
+        await sendHint(adminChatId, '⚠️ Не удалось сохранить MCP-сервер.');
+        return;
+      }
+      await clearAdminState(userId);
+      let note = '';
+      try {
+        const server = await getMcpServer(serverId, user.id);
+        const result = await refreshMcpTools(server);
+        note = `\nИнструментов найдено: <b>${result.tools.length}</b>.`;
+      } catch (e) {
+        note = `\n⚠️ Сервер сохранён, но инструменты не загрузились: <i>${esc(errorText(e))}</i>`;
+      }
+      await sendHint(adminChatId, `✅ MCP-сервер добавлен.${note}`);
+      await F.sendMcpServerScreen({ adminChatId, serverId, user });
+      return;
+    }
+
+    case 'await_mcp_headers': {
+      const serverId = Number(data.serverId || 0);
+      const server = serverId ? await getMcpServer(serverId, user.id) : null;
+      if (!server) {
+        await clearAdminState(userId);
+        await sendHint(adminChatId, '⚠️ MCP-сервер не найден.');
+        return;
+      }
+      let headers = {};
+      if (String(text || '').trim() !== '-') {
+        try {
+          headers = parseMcpHeaders(text);
+        } catch (e) {
+          await sendHint(adminChatId, `⚠️ ${esc(e.message || e)}\n\nОтправьте заголовки ещё раз или /cancel.`);
+          return;
+        }
+      }
+      await updateMcpServer(server.id, user.id, {
+        headers,
+        sessionId: '',
+        sessionAt: 0,
+      });
+      await clearAdminState(userId);
+      let note = '';
+      try {
+        const fresh = await getMcpServer(server.id, user.id);
+        const result = await refreshMcpTools(fresh);
+        note = `\nИнструментов найдено: <b>${result.tools.length}</b>.`;
+      } catch (e) {
+        note = `\n⚠️ Заголовки сохранены, но инструменты не загрузились: <i>${esc(errorText(e))}</i>`;
+      }
+      await sendHint(adminChatId, `✅ Заголовки MCP сохранены.${note}`);
+      await F.sendMcpServerScreen({ adminChatId, serverId: server.id, user });
       return;
     }
 

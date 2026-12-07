@@ -10,6 +10,7 @@ import {
   updateIncomingClassification,
 } from './dialogs.js';
 import { generateReply } from './ai.js';
+import { getMcpToolset } from './mcp.js';
 import { sendBusinessText } from './messaging.js';
 import {
   maybeLimitNotice,
@@ -146,6 +147,15 @@ export async function runUnansweredBatch({
     return { ok: false, reason: 'media', incoming: last, user };
   }
 
+  let mcp = { tools: [], byName: {} };
+  if (settings.mcpEnabled) {
+    try {
+      mcp = await getMcpToolset(user.id);
+    } catch (e) {
+      console.warn('failed to load MCP tools', e?.message || e);
+    }
+  }
+
   let result;
   try {
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -181,6 +191,8 @@ export async function runUnansweredBatch({
         history,
         webContext,
         forceReply,
+        mcpTools: mcp.tools,
+        mcpByName: mcp.byName,
       });
 
       const newer = await getUnansweredBatch(chat.id, {

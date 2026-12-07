@@ -149,6 +149,9 @@ export async function chat(settings, {
   maxTokens = 800,
   sessionId,
   reasoningEffort,
+  tools,
+  toolChoice,
+  allowEmpty = false,
 } = {}) {
   if (!settings?.opencodeApiKey) {
     throw new OpenCodeError('API-ключ OpenCode не задан. Откройте «OpenCode» в меню бота.', {
@@ -168,6 +171,10 @@ export async function chat(settings, {
   if (maxTokens) body.max_tokens = maxTokens;
   const effort = String(reasoningEffort || '').trim().toLowerCase();
   if (effort && effort !== 'auto') body.reasoning_effort = effort;
+  if (Array.isArray(tools) && tools.length) {
+    body.tools = tools;
+    if (toolChoice) body.tool_choice = toolChoice;
+  }
 
   let data;
   try {
@@ -194,7 +201,14 @@ export async function chat(settings, {
 
   const choice = data?.choices?.[0];
   const content = contentToText(choice?.message?.content) || contentToText(choice?.text);
-  if (!content.trim()) {
+  const toolCalls = (Array.isArray(choice?.message?.tool_calls) ? choice.message.tool_calls : [])
+    .map((call) => ({
+      id: call?.id || '',
+      name: String(call?.function?.name || ''),
+      arguments: String(call?.function?.arguments || '{}'),
+    }))
+    .filter((call) => call.name);
+  if (!content.trim() && !toolCalls.length && !allowEmpty) {
     throw new OpenCodeError('Модель вернула пустой ответ.', {
       code: 'EMPTY_RESPONSE',
       details: JSON.stringify(data)?.slice(0, 500) || '',
@@ -209,6 +223,7 @@ export async function chat(settings, {
     text: content.trim(),
     model: data?.model || body.model,
     usage: { in: input, out: output },
+    toolCalls,
     raw: data,
   };
 }

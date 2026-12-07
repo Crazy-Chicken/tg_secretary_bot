@@ -11,6 +11,7 @@ import {
 import { getUsage, listModels } from './opencode.js';
 import { askAboutDialogs, runConnectionTest, summarize } from './ai.js';
 import { retryUnread } from './retry.js';
+import { getMcpServer, listMcpServers } from './mcp.js';
 import { showScreen } from './screens.js';
 import * as ui from './ui.js';
 import {
@@ -200,6 +201,54 @@ export async function sendAdminWebSearchScreen({ adminChatId, messageId, edit = 
     chatId: adminChatId,
     messageId,
     screen: ui.adminWebSearchScreen({ global }),
+    edit,
+  });
+}
+
+export async function sendMcpScreen({ adminChatId, messageId, edit = false, user }) {
+  const [global, servers] = await Promise.all([
+    getGlobalSettings(),
+    listMcpServers(user.id),
+  ]);
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.mcpScreen({ servers, enabled: Boolean(global.mcpEnabled) }),
+    edit,
+  });
+}
+
+export async function sendMcpServerScreen({ adminChatId, messageId, serverId, edit = false, user }) {
+  const [global, server] = await Promise.all([
+    getGlobalSettings(),
+    getMcpServer(serverId, user.id),
+  ]);
+  if (!server) return sendMcpScreen({ adminChatId, messageId, edit, user });
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.mcpServerScreen({ server, enabled: Boolean(global.mcpEnabled) }),
+    edit,
+  });
+}
+
+export async function sendAdminMcpScreen({ adminChatId, messageId, edit = false, user }) {
+  if (!isAdmin(user)) {
+    return showScreen({
+      chatId: adminChatId,
+      messageId,
+      screen: {
+        text: '⚠️ Недостаточно прав.',
+        keyboard: [[{ text: '🏠 Меню', callback_data: 'admin:home' }]],
+      },
+      edit,
+    });
+  }
+  const global = await getGlobalSettings();
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.adminMcpScreen({ global }),
     edit,
   });
 }
