@@ -8,6 +8,7 @@ import {
   ROLES,
   TONES,
 } from './config.js';
+import { providerApiKey } from './settings.js';
 import {
   clip,
   esc,
@@ -400,8 +401,6 @@ URL: <code>${esc(clip(server.url, 300))}</code>
 }
 
 export function adminWebSearchScreen({ global }) {
-  const key = String(global.webSearchApiKey || '');
-  const keyLabel = key ? `✅ <code>${esc(key.slice(0, 6))}…${esc(key.slice(-4))}</code>` : '❌ не задан';
   const provider = String(global.webSearchProvider || 'tavily');
   const master = Boolean(global.webSearchEnabled);
   const defaultUser = Boolean(global.webSearchDefaultEnabled);
@@ -413,29 +412,45 @@ export function adminWebSearchScreen({ global }) {
     global.webSearchMcpEnabled === undefined
       ? true
       : Boolean(global.webSearchMcpEnabled);
+  const providerSearch =
+    global.webSearchProviderEnabled === undefined
+      ? true
+      : Boolean(global.webSearchProviderEnabled);
+  const keys = Object.fromEntries(
+    Object.keys(WEB_PROVIDERS).map((id) => [id, providerApiKey(global, id)]),
+  );
+  const keyLines = Object.entries(WEB_PROVIDERS)
+    .map(([id, label]) => `${label}: ${keys[id] ? '✅' : '❌'}`)
+    .join(' · ');
   const providerButtons = Object.entries(WEB_PROVIDERS).map(([id, label]) =>
     btn(`${check(provider === id)}${label}`, `adminweb:provider:${id}`),
+  );
+  const keyButtons = Object.entries(WEB_PROVIDERS).map(([id, label]) =>
+    btn(`${keys[id] ? '🔑' : '➕'} ${label}`, `adminweb:key:${id}`),
   );
   return {
     text: `<b>🌐 Веб-поиск</b>
 
-Мастер-выключатель: <b>${master ? 'включён' : 'выключен'}</b>
-Провайдер: <b>${esc(webProviderLabel(provider))}</b>
-Ключ: ${keyLabel}
+Общий поиск: <b>${master ? 'включён' : 'выключен'}</b>
+Погода/курсы: <b>${separateLive ? 'включены' : 'выключены'}</b>
+Встроенный MCP-поиск: <b>${useMcpSearch ? 'включён' : 'выключен'}</b>
+Поиск через провайдера: <b>${providerSearch ? 'включён' : 'выключен'}</b>
 По умолчанию у пользователей: <b>${defaultUser ? 'включён' : 'выключен'}</b>
-Погода/курсы: <b>${separateLive ? 'отдельные API' : 'через выбранный поиск'}</b>
-Встроенный MCP-поиск: <b>${useMcpSearch ? 'Exa → Parallel → You.com' : 'выключен'}</b>
 
-<i>Мастер-выключатель запрещает поиск всем. Встроенные MCP-поисковики работают без ключа и используются раньше выбранного провайдера; провайдер — резервный вариант. Провайдер и ключ задаёт админ; ключ должен соответствовать выбранному провайдеру. Пользователь может включить или выключить поиск у себя. «По умолчанию» применяется к пользователям, которые ещё не сделали свой выбор. Для погоды и курсов можно использовать отдельные бесплатные API (Open-Meteo и ЦБ РФ) либо пускать всё через выбранный провайдер.</i>`,
+Провайдер: <b>${esc(webProviderLabel(provider))}</b>
+Ключи: ${keyLines}
+
+<i>Если поиск включён, используются только включённые способы в порядке: погода/курсы → встроенные MCP → провайдер. Ключи хранятся отдельно для Tavily, Brave и Serper. Если у выбранного провайдера нет ключа, поиск через провайдера не работает.</i>`,
     keyboard: [
-      [btn(master ? '⏸ Выключить поиск' : '▶️ Включить поиск', 'adminweb:toggle')],
+      [btn(master ? '⏸ Выключить общий поиск' : '▶️ Включить общий поиск', 'adminweb:toggle')],
+      [btn(`Погода/курсы: ${separateLive ? 'вкл' : 'выкл'}`, 'adminweb:special')],
+      [btn(`Встроенный MCP-поиск: ${useMcpSearch ? 'вкл' : 'выкл'}`, 'adminweb:mcp')],
+      [btn(`Поиск через провайдера: ${providerSearch ? 'вкл' : 'выкл'}`, 'adminweb:provider-toggle')],
+      [btn(`По умолчанию у пользователей: ${defaultUser ? 'вкл' : 'выкл'}`, 'adminweb:default')],
       providerButtons.slice(0, 2),
       providerButtons.slice(2),
-      [btn(`Погода/курсы: ${separateLive ? 'отдельные API' : 'через поиск'}`, 'adminweb:special')],
-      [btn(`Встроенный MCP-поиск: ${useMcpSearch ? 'вкл' : 'выкл'}`, 'adminweb:mcp')],
-      [btn(`По умолчанию у пользователей: ${defaultUser ? 'вкл' : 'выкл'}`, 'adminweb:default')],
-      [btn(key ? '🔑 Изменить ключ' : '🔑 Добавить ключ', 'adminweb:key'), btn('🧪 Проверить', 'adminweb:test')],
-      ...(key ? [[btn('🗑 Удалить ключ', 'adminweb:delete')]] : []),
+      ...keyButtons.map((row) => [row]),
+      [btn('🧪 Проверить провайдера', 'adminweb:test')],
       back('admin:global', '⬅️ К общим настройкам'),
     ],
   };

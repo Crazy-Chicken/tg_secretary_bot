@@ -26,8 +26,12 @@ export const settings = table('settings', {
   webSearchDefaultEnabled: boolean('web_search_default_enabled').default(false),
   webSearchSpecialSources: boolean('web_search_special_sources').default(true),
   webSearchMcpEnabled: boolean('web_search_mcp_enabled').default(true),
+  webSearchProviderEnabled: boolean('web_search_provider_enabled').default(true),
   webSearchProvider: text('web_search_provider').default('tavily'),
   webSearchApiKey: text('web_search_api_key').default(''),
+  tavilyApiKey: text('tavily_api_key').default(''),
+  braveApiKey: text('brave_api_key').default(''),
+  serperApiKey: text('serper_api_key').default(''),
 
   aiEnabled: boolean('ai_enabled').default(true),
   mcpEnabled: boolean('mcp_enabled').default(false),

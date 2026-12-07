@@ -35,6 +35,20 @@ export async function updateGlobalSettings(patch) {
 export const getSettings = getGlobalSettings;
 export const updateSettings = updateGlobalSettings;
 
+export function providerApiKey(global, provider) {
+  const id = String(provider || 'tavily');
+  const fields = {
+    tavily: global?.tavilyApiKey,
+    brave: global?.braveApiKey,
+    serper: global?.serperApiKey,
+  };
+  const legacy =
+    id === String(global?.webSearchProvider || 'tavily')
+      ? global?.webSearchApiKey
+      : '';
+  return String(fields[id] || legacy || '');
+}
+
 export function contextPresets(global) {
   const raw = String(global?.contextMessagePresets || '');
   const values = raw
@@ -158,8 +172,9 @@ export async function effectiveSettings(userId) {
     ),
     webSearchSpecialSources: Boolean(global.webSearchSpecialSources ?? true),
     webSearchMcpEnabled: Boolean(global.webSearchMcpEnabled ?? true),
+    webSearchProviderEnabled: Boolean(global.webSearchProviderEnabled ?? true),
     webSearchProvider: global.webSearchProvider || 'tavily',
-    webSearchApiKey: global.webSearchApiKey || '',
+    webSearchApiKey: providerApiKey(global, global.webSearchProvider || 'tavily'),
     aiEnabled: Boolean(global.aiEnabled && personal.aiEnabled),
     globalAiEnabled: Boolean(global.aiEnabled),
     mcpEnabled: Boolean(global.mcpEnabled),

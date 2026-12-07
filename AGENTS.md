@@ -106,18 +106,20 @@ Business-specific rules that bite:
   skipped before the AI call; if the model returns `skip`, clear unread and do
   not send anything. The reply prompt must tell the model to answer all
   messages at once and to skip messages that need no reply.
-- Web search has a global master switch (`settings.webSearchEnabled`), provider
-  (`webSearchProvider`: tavily/brave/serper), provider key
-  (`webSearchApiKey`), and a default for users
-  (`webSearchDefaultEnabled`). `user_settings.webSearchEnabled` is nullable:
-  null inherits the default, true/false is an explicit user choice.
+- Web search has a global master switch (`settings.webSearchEnabled`), separate
+  toggles `webSearchSpecialSources`, `webSearchMcpEnabled` and
+  `webSearchProviderEnabled`, a selected provider
+  (`webSearchProvider`: tavily/brave/serper), per-provider keys
+  (`tavilyApiKey`/`braveApiKey`/`serperApiKey`, with legacy
+  `webSearchApiKey` fallback for the selected provider), and a default for
+  users (`webSearchDefaultEnabled`). `user_settings.webSearchEnabled` is
+  nullable: null inherits the default, true/false is an explicit user choice.
   `effectiveSettings` combines the master switch, the user choice/default, and
-  the key. When ready, `reply-runner` calls the selected provider and adds
-  formatted results to the reply prompt; a search failure must not block the
-  reply. When `webSearchSpecialSources` is on, weather queries are answered by
-  Open-Meteo geocoding/forecast and currency queries by the CBR daily JSON API
-  before the provider search; they do not need a provider key. Turn it off to
-  route every query through the selected provider. Telegram Business does not
+  the key for the selected provider. When ready, `reply-runner` uses only the
+  enabled methods in this order: weather/currency (`webSearchSpecialSources`),
+  built-in MCP (`webSearchMcpEnabled`), then the selected provider
+  (`webSearchProviderEnabled`). A search failure must not block the reply.
+  Telegram Business does not
   support `setMessageReaction` with `business_connection_id`, so do not add a
   reaction setting expecting it to work in business chats.
 - MCP is gated by global `settings.mcpEnabled`; users own `mcp_servers` rows
@@ -163,8 +165,9 @@ Business-specific rules that bite:
   the `limited` role.
 - `settings` is global (OpenCode key/model/base/voice model, default limits,
   cron, context and pause presets, default reply reasoning/temperature, web-search master
-  switch, built-in-MCP-search toggle, special-sources toggle, provider and key,
-  the default user search setting, and the global user-MCP switch). Personal
+  switch, built-in-MCP-search toggle, special-sources toggle, provider toggle,
+  per-provider keys (`tavilyApiKey`/`braveApiKey`/`serperApiKey`), the default
+  user search setting, and the global user-MCP switch). Personal
   style/schedule/notifications/retention, chosen context depth, AI-parameter
   overrides and the nullable web-search preference live in `user_settings`. Use
   `getGlobalSettings` for admin/OpenCode and `getUserSettings` /

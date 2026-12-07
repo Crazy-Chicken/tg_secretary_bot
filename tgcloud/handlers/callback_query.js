@@ -14,6 +14,7 @@ import {
   getGlobalSettings,
   getUserSettings,
   pauseMinutePresets,
+  providerApiKey,
   updateGlobalSettings,
   updateUserSettings,
 } from '../lib/settings.js';
@@ -345,6 +346,13 @@ async function route({ data, adminChatId, messageId, userId, user }) {
         : Boolean(g.webSearchMcpEnabled);
       await updateGlobalSettings({ webSearchMcpEnabled: !current });
     }
+    if (action === 'provider-toggle') {
+      const g = await getGlobalSettings();
+      const current = g.webSearchProviderEnabled === undefined
+        ? true
+        : Boolean(g.webSearchProviderEnabled);
+      await updateGlobalSettings({ webSearchProviderEnabled: !current });
+    }
     if (action === 'provider') {
       const value = String(parts[2] || '');
       if (value === 'tavily' || value === 'brave' || value === 'serper') {
@@ -352,23 +360,35 @@ async function route({ data, adminChatId, messageId, userId, user }) {
       }
     }
     if (action === 'delete') {
-      await updateGlobalSettings({ webSearchApiKey: '' });
+      const g = await getGlobalSettings();
+      const provider = String(parts[2] || g.webSearchProvider || 'tavily');
+      const field = { tavily: 'tavilyApiKey', brave: 'braveApiKey', serper: 'serperApiKey' }[provider];
+      if (field) await updateGlobalSettings({ [field]: '', webSearchApiKey: '' });
     }
     if (action === 'test') {
       const g = await getGlobalSettings();
-      if (!g.webSearchApiKey) {
-        await sendHint(adminChatId, '⚠️ Сначала задайте ключ провайдера.');
+      const provider = String(g.webSearchProvider || 'tavily');
+      const key = providerApiKey(g, provider);
+      if (!key) {
+        await sendHint(adminChatId, `⚠️ Для ${esc(provider)} не задан ключ. Добавьте его внизу экрана.`);
         return;
       }
       try {
         const result = await searchWeb(
-          { ...g, webSearchEnabled: true },
+          {
+            ...g,
+            webSearchEnabled: true,
+            webSearchSpecialSources: false,
+            webSearchMcpEnabled: false,
+            webSearchProviderEnabled: true,
+            webSearchApiKey: key,
+          },
           'последние новости',
         );
         const sample = result.answer || result.results?.[0]?.content || 'результатов нет';
         await sendHint(
           adminChatId,
-          `🧪 <b>Веб-поиск</b>\n\nПровайдер: <b>${esc(g.webSearchProvider || 'tavily')}</b>\nРезультатов: <b>${result.results?.length || 0}</b>\n\n${esc(clip(sample, 700))}`,
+          `🧪 <b>Веб-поиск</b>\n\nПровайдер: <b>${esc(provider)}</b>\nРезультатов: <b>${result.results?.length || 0}</b>\n\n${esc(clip(sample, 700))}`,
         );
       } catch (e) {
         await sendHint(adminChatId, `⚠️ Поиск не сработал: ${esc(errorText(e))}`);
@@ -376,11 +396,15 @@ async function route({ data, adminChatId, messageId, userId, user }) {
     }
     if (action === 'key') {
       const g = await getGlobalSettings();
-      const provider = String(g.webSearchProvider || 'tavily');
+      const provider = String(parts[2] || g.webSearchProvider || 'tavily');
+      if (!['tavily', 'brave', 'serper'].includes(provider)) {
+        await sendHint(adminChatId, '⚠️ Неизвестный провайдер.');
+        return;
+      }
       await setAdminState(userId, 'await_websearch_key', { provider });
       await promptText(
         adminChatId,
-        `<b>🔑 API-ключ ${esc(provider)}</b>\n\nОтправьте ключ одним сообщением. Он сохранится в базе бота, а сообщение с ключом я удалю.\n\nКлюч должен быть от выбранного провайдера: <b>${esc(provider)}</b>.\n\n/cancel — отмена.`,
+        `<b>🔑 API-ключ ${esc(provider)}</b>\n\nОтправьте ключ одним сообщением. Он сохранится в базе бота, а сообщение с ключом я удалю.\n\nКлюч должен быть от провайдера: <b>${esc(provider)}</b>.\n\n/cancel — отмена.`,
         'adminweb:menu',
       );
       return;

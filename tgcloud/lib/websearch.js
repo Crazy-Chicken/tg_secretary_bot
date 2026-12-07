@@ -359,6 +359,9 @@ export async function searchWeb(settings, query, { maxResults = 8 } = {}) {
     const mcpResult = await mcpWebSearch(q);
     if (mcpResult) return mcpResult;
   }
+  if (settings.webSearchProviderEnabled === false) {
+    return { ok: false, reason: 'provider_off' };
+  }
   if (!settings.webSearchApiKey) return { ok: false, reason: 'no_key' };
 
   const provider = String(settings.webSearchProvider || 'tavily').toLowerCase();

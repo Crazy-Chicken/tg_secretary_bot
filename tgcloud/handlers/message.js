@@ -356,7 +356,12 @@ async function handleState({
       } catch {
         // Deleting the secret message is best effort.
       }
-      await updateGlobalSettings({ webSearchApiKey: key });
+      const keyField = {
+        tavily: 'tavilyApiKey',
+        brave: 'braveApiKey',
+        serper: 'serperApiKey',
+      }[provider] || 'webSearchApiKey';
+      await updateGlobalSettings({ [keyField]: key });
       await clearAdminState(userId);
       await sendHint(adminChatId, `✅ Ключ ${esc(provider)} сохранён. Пользователи могут включать веб-поиск в своих настройках.`);
       await F.sendAdminWebSearchScreen({ adminChatId, user });
