@@ -34,7 +34,7 @@ function replyMaxTokens(effort) {
   return 900;
 }
 
-export async function generateReply({ appUserId, settings, connection, chat: chatRow, incoming, history }) {
+export async function generateReply({ appUserId, settings, connection, chat: chatRow, incoming, history, webContext }) {
   const started = Date.now();
   const effort = replyReasoningEffort(settings);
   let result;
@@ -46,6 +46,7 @@ export async function generateReply({ appUserId, settings, connection, chat: cha
         chat: chatRow,
         history,
         incoming,
+        webContext,
       }),
       temperature: Number(settings.replyTemperature ?? 0.35),
       maxTokens: replyMaxTokens(effort),

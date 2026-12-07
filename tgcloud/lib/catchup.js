@@ -22,15 +22,18 @@ export async function catchUpExpiredPauses({ limit = 2 } = {}) {
     const user = await getUserById(chat.appUserId);
     if (!user) continue;
 
-    // Clear the expired pause first so a failed attempt does not loop on the
-    // next event. The manual "Ответить на непрочитанное" button still works.
-    await updateChat(chat.id, { pausedUntil: 0 });
-
     let res;
     try {
       res = await retryUnread({ chatId: chat.id, force: false });
     } catch (e) {
       res = { ok: false, reason: 'error', error: e, user };
+    }
+
+    // Keep an expired pause while retry failed (limits/AI/network) so the next
+    // cron can try again. Clear it only when the pending batch is resolved.
+    const resolved = res.ok || ['skipped', 'escalated', 'too_old', 'nothing', 'media'].includes(res.reason);
+    if (resolved) {
+      await updateChat(chat.id, { pausedUntil: 0 });
     }
 
     results.push({

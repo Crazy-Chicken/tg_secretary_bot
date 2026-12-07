@@ -1,37 +1,24 @@
 import { api } from 'sdk';
 import { APP } from '../lib/config.js';
 import { effectiveSettings, getGlobalSettings } from '../lib/settings.js';
+import { ensureUser, getUserById } from '../lib/users.js';
 import {
-  checkUserBudget,
-  ensureUser,
-  getUserById,
-} from '../lib/users.js';
-import {
-  checkReplyBudget,
-  getChatById,
+  acquireChatAiLock,
   getConnection,
-  getHistory,
   hasMessage,
   insertMessage,
   maybeCleanup,
-  updateChat,
-  updateIncomingClassification,
+  releaseChatAiLock,
   upsertChatFromMessage,
   upsertConnection,
 } from '../lib/dialogs.js';
-import { generateReply } from '../lib/ai.js';
 import { sendBusinessText } from '../lib/messaging.js';
-import {
-  maybeLimitNotice,
-  maybeNotifyError,
-  notifyAiReply,
-  notifyEscalation,
-} from '../lib/notify.js';
+import { maybeLimitNotice, maybeNotifyError, notifyAiReply } from '../lib/notify.js';
+import { runUnansweredBatch } from '../lib/reply-runner.js';
 import {
   clip,
   displayText,
   isWithinWorkHours,
-  MEDIA_LABELS,
   mediaType,
   nowSec,
   rawText,
@@ -149,133 +136,23 @@ export default async function (message) {
     return;
   }
 
-  const userBudget = await checkUserBudget(user, global);
-  if (!userBudget.ok) {
-    await maybeLimitNotice(user, userBudget.reason, chat);
-    return;
-  }
+  if (!(await acquireChatAiLock(chat.id))) return;
 
-  const budget = await checkReplyBudget(settings, chat);
-  if (!budget.ok) {
-    await maybeLimitNotice(user, budget.reason, chat);
-    return;
-  }
-
-  // Voice, photo, document, etc. without a caption: a human should look.
-  if (!raw) {
-    const label = MEDIA_LABELS[media] || 'вложение';
-    await updateIncomingClassification(insertedId, {
-      aiAction: 'escalate',
-      needsHuman: true,
-      aiSummary: `Вложение без текста: ${label}`,
-    });
-    if (settings.escalationEnabled) {
-      await notifyEscalation({
-        user,
-        settings,
-        chat,
-        text: `Клиент отправил ${label} без текста.`,
-        reason: 'Вложение без текста — нужно посмотреть',
-        fromName,
-      });
-    }
-    return;
-  }
-
-  const history = await getHistory(chat.id, settings.maxContextMessages || APP.maxContextMessages);
-  const incoming = {
-    id: insertedId,
-    direction: 'in',
-    text: storedText,
-    fromName,
-    createdAt: message.date || nowSec(),
-  };
-
-  let result;
+  let run;
   try {
-    result = await generateReply({
-      appUserId: user.id,
-      settings,
-      connection,
+    run = await runUnansweredBatch({
       chat,
-      incoming,
-      history,
-    });
-  } catch (e) {
-    await maybeNotifyError(user, settings, e, chat);
-    return;
-  }
-
-  await updateIncomingClassification(insertedId, {
-    aiAction: result.action,
-    topic: result.topic,
-    sentiment: result.sentiment,
-    urgency: result.urgency,
-    aiSummary: result.aiSummary,
-    needsHuman: result.needsHuman,
-    tokensIn: result.usage?.in || 0,
-    tokensOut: result.usage?.out || 0,
-    latencyMs: result.latencyMs,
-  });
-
-  if (result.action === 'skip') return;
-
-  if (result.action === 'escalate' || result.needsHuman) {
-    await notifyEscalation({
+      connection,
       user,
       settings,
-      chat,
-      text: `Клиент: ${storedText}\n\nРешение AI: ${result.reason || result.aiSummary || 'нужен ответ владельца'}`,
-      reason: result.reason || result.aiSummary || 'AI не уверен',
-      fromName,
+      global,
+      force: false,
     });
-    if (result.action === 'escalate') return;
+  } finally {
+    await releaseChatAiLock(chat.id);
   }
 
-  if (result.action === 'reply' && result.reply) {
-    try {
-      const freshChat = await getChatById(chat.id);
-      if (!freshChat || !freshChat.isEnabled || Number(freshChat.pausedUntil || 0) > nowSec()) {
-        return;
-      }
-
-      if (settings.typingIndicator) {
-        try {
-          await api.sendChatAction({
-            chat_id: chat.tgChatId,
-            business_connection_id: connection.id,
-            action: 'typing',
-          });
-        } catch {
-          // Typing indicators are cosmetic.
-        }
-      }
-
-      await sendBusinessText({
-        connection,
-        chat,
-        settings,
-        text: result.reply,
-        kind: 'ai',
-        responseSec: Math.max(0, nowSec() - Number(message.date || now)),
-        tokensIn: result.usage?.in || 0,
-        tokensOut: result.usage?.out || 0,
-        latencyMs: result.latencyMs,
-        aiAction: result.action,
-        answeredMessageId: insertedId,
-      });
-
-      if (result.needsHuman) {
-        // AI sent a holding reply, but the chat still needs a human follow-up.
-        const after = await getChatById(chat.id);
-        await updateChat(chat.id, {
-          unreadCount: Math.max(1, Number(after?.unreadCount || 0)),
-        });
-      }
-
-      await notifyAiReply(user, settings, chat, result.reply);
-    } catch (e) {
-      await maybeNotifyError(user, settings, e, chat);
-    }
+  if (run?.ok && run.reply) {
+    await notifyAiReply(user, settings, chat, run.reply).catch(() => {});
   }
 }

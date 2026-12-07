@@ -117,6 +117,8 @@ export async function effectiveSettings(userId) {
     opencodeModel: global.opencodeModel,
     replyReasoningEffort: global.replyReasoningEffort || '',
     replyTemperature: Number(global.replyTemperature ?? 0.35),
+    webSearchEnabled: Boolean(global.webSearchEnabled),
+    webSearchApiKey: global.webSearchApiKey || '',
     aiEnabled: Boolean(global.aiEnabled && personal.aiEnabled),
     globalAiEnabled: Boolean(global.aiEnabled),
     // Context depth is an admin-wide setting. The per-user column is kept for

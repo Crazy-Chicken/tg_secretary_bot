@@ -208,6 +208,29 @@ async function handleState({
       return;
     }
 
+    case 'await_websearch_key': {
+      if (!admin) {
+        await clearAdminState(userId);
+        await sendHint(adminChatId, '⚠️ Недостаточно прав.');
+        return;
+      }
+      const key = String(text || '').trim();
+      if (key.length < 10) {
+        await sendHint(adminChatId, '⚠️ Ключ выглядит слишком коротким. Отправьте ключ Tavily ещё раз или /cancel.');
+        return;
+      }
+      try {
+        await api.deleteMessage({ chat_id: adminChatId, message_id: message.message_id });
+      } catch {
+        // Deleting the secret message is best effort.
+      }
+      await updateGlobalSettings({ webSearchApiKey: key, webSearchEnabled: true });
+      await clearAdminState(userId);
+      await sendHint(adminChatId, '✅ Ключ Tavily сохранён, веб-поиск включён.');
+      await F.sendAdminWebSearchScreen({ adminChatId, user });
+      return;
+    }
+
     case 'await_opencode_base': {
       if (!admin) break;
       const base = normalizeBaseUrl(text);

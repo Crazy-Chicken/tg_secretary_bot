@@ -170,6 +170,28 @@ async function route({ data, adminChatId, messageId, userId, user }) {
     return;
   }
 
+  if (root === 'adminweb' && admin) {
+    const action = parts[1] || 'menu';
+    if (action === 'toggle') {
+      const g = await getGlobalSettings();
+      await updateGlobalSettings({ webSearchEnabled: !g.webSearchEnabled });
+    }
+    if (action === 'delete') {
+      await updateGlobalSettings({ webSearchApiKey: '', webSearchEnabled: false });
+    }
+    if (action === 'key') {
+      await setAdminState(userId, 'await_websearch_key', {});
+      await promptText(
+        adminChatId,
+        `<b>🔑 API-ключ Tavily</b>\n\nОтправьте ключ одним сообщением. Он сохранится в базе бота, а сообщение с ключом я удалю.\n\nКлюч можно создать в <a href="https://tavily.com">Tavily</a> → API Keys.\n\n/cancel — отмена.`,
+        'adminweb:menu',
+      );
+      return;
+    }
+    await F.sendAdminWebSearchScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
   if (root === 'admin' && parts[1] === 'cron') {
     if (!admin) {
       await sendHint(adminChatId, '⚠️ Недостаточно прав.');

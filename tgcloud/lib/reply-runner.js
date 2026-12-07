@@ -1,0 +1,263 @@
+import { api } from 'sdk';
+import { APP } from './config.js';
+import {
+  batchText,
+  checkReplyBudget,
+  getChatById,
+  getHistory,
+  getUnansweredBatch,
+  updateChat,
+  updateIncomingClassification,
+} from './dialogs.js';
+import { generateReply } from './ai.js';
+import { sendBusinessText } from './messaging.js';
+import {
+  maybeLimitNotice,
+  maybeNotifyError,
+  notifyEscalation,
+} from './notify.js';
+import { checkUserBudget, limitReasonText } from './users.js';
+import { formatWebContext, searchWeb, webSearchReady } from './websearch.js';
+import { MEDIA_LABELS, nowSec } from './util.js';
+
+const DAY = 24 * 60 * 60;
+
+function isMediaOnly(message) {
+  const text = String(message?.text || '').trim();
+  return Boolean(message?.mediaType) && /^\[.+\]$/.test(text);
+}
+
+function isNoReplyMessage(message) {
+  const raw = String(message?.text || '').trim();
+  if (!raw || raw.length > 80) return false;
+  if (/[?]/.test(raw)) return false;
+  if (/(но|вопрос|подскаж|уточн|помог|сколько|как|что|где|когда|почему|зачем|можно|нужно|дай|сделай|расскаж|привет)/i.test(raw)) {
+    return false;
+  }
+  if (!/[\p{L}\p{N}]/u.test(raw)) return true; // only emoji / symbols
+
+  const text = raw
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return true;
+
+  return [
+    /^(ок|окей|хорошо|понял|поняла|принял|принято|спасибо|благодарю|спс|до связи|пока|ясно|ладно|супер|отлично|класс|ага|угу|да|нет)( большое)?$/,
+    /^(спасибо|благодарю|спс)( большое)?( всё| все)?( понял| поняла| ясно| хорошо)?$/,
+    /^(всё|все) (понял|поняла|ясно)$/,
+    /^(понял|поняла|принял|принято)( спасибо)?$/,
+    /^(ok|okay|thanks|thank you|got it|bye|goodbye|see you|sure|great|cool)( so much)?$/,
+  ].some((re) => re.test(text));
+}
+
+function lastOf(list) {
+  return list[list.length - 1];
+}
+
+/**
+ * Generates and sends one reply for all currently unanswered incoming messages
+ * in a chat. Callers own the per-chat AI lock and the pre-checks (pause,
+ * schedule, rights, global AI switch).
+ */
+export async function runUnansweredBatch({
+  chat,
+  connection,
+  user,
+  settings,
+  global,
+  force = false,
+}) {
+  let batch = await getUnansweredBatch(chat.id);
+  if (!batch.length) return { ok: false, reason: 'nothing' };
+
+  let last = lastOf(batch);
+  if (nowSec() - Number(last.createdAt || 0) > DAY) {
+    return { ok: false, reason: 'too_old', incoming: last };
+  }
+
+  if (batch.every(isNoReplyMessage)) {
+    for (const message of batch) {
+      await updateIncomingClassification(message.id, {
+        aiAction: 'skip',
+        aiSummary: 'Сообщение не требует ответа',
+      });
+    }
+    await updateChat(chat.id, { unreadCount: 0 });
+    return { ok: false, reason: 'skipped', incoming: last, user };
+  }
+
+  const userBudget = await checkUserBudget(user, global);
+  if (!userBudget.ok) {
+    await maybeLimitNotice(user, userBudget.reason, chat);
+    return {
+      ok: false,
+      reason: 'limit',
+      limitReason: userBudget.reason,
+      limitText: limitReasonText(userBudget.reason),
+      usage: userBudget.usage,
+      limits: userBudget.limits,
+      incoming: last,
+      user,
+    };
+  }
+
+  const budget = await checkReplyBudget(settings, chat);
+  if (!budget.ok) {
+    await maybeLimitNotice(user, budget.reason, chat);
+    return { ok: false, reason: 'limit', incoming: last, user };
+  }
+
+  if (!batch.some((m) => String(m.text || '').trim() && !isMediaOnly(m))) {
+    const label = MEDIA_LABELS[last.mediaType] || 'вложение';
+    await updateIncomingClassification(last.id, {
+      aiAction: 'escalate',
+      needsHuman: true,
+      aiSummary: `Вложение без текста: ${label}`,
+    });
+    if (settings.escalationEnabled) {
+      await notifyEscalation({
+        user,
+        settings,
+        chat,
+        text: `Клиент отправил ${label} без текста.`,
+        reason: 'Вложение без текста — нужно посмотреть',
+        fromName: last.fromName,
+      });
+    }
+    return { ok: false, reason: 'media', incoming: last, user };
+  }
+
+  let result;
+  try {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      last = lastOf(batch);
+      const combined = batchText(batch);
+      const history = await getHistory(
+        chat.id,
+        settings.maxContextMessages || APP.maxContextMessages,
+      );
+
+      let webContext = '';
+      if (webSearchReady(settings)) {
+        try {
+          webContext = formatWebContext(await searchWeb(settings, combined));
+        } catch (e) {
+          // Search must never block the reply itself.
+          console.warn('web search failed', e?.message || e);
+        }
+      }
+
+      result = await generateReply({
+        appUserId: user.id,
+        settings,
+        connection,
+        chat,
+        incoming: {
+          id: last.id,
+          direction: 'in',
+          text: combined,
+          fromName: last.fromName,
+          createdAt: last.createdAt,
+        },
+        history,
+        webContext,
+      });
+
+      const newer = await getUnansweredBatch(chat.id, { afterId: last.id });
+      if (!newer.length) break;
+      batch = batch.concat(newer);
+      if (attempt === 2) break;
+    }
+  } catch (e) {
+    await maybeNotifyError(user, settings, e, chat);
+    return { ok: false, reason: 'ai_error', error: e, incoming: last, user };
+  }
+
+  last = lastOf(batch);
+  for (const message of batch) {
+    await updateIncomingClassification(message.id, {
+      aiAction: result.action,
+      topic: result.topic,
+      sentiment: result.sentiment,
+      urgency: result.urgency,
+      aiSummary: result.aiSummary,
+      needsHuman: result.needsHuman,
+      tokensIn: message.id === last.id ? result.usage?.in || 0 : 0,
+      tokensOut: message.id === last.id ? result.usage?.out || 0 : 0,
+      latencyMs: result.latencyMs,
+    });
+  }
+
+  if (result.action === 'skip') {
+    await updateChat(chat.id, { unreadCount: 0 });
+    return { ok: false, reason: 'skipped', result, incoming: last, user };
+  }
+
+  if (result.action === 'escalate' || result.needsHuman) {
+    await notifyEscalation({
+      user,
+      settings,
+      chat,
+      text: `Клиент: ${batchText(batch)}\n\nРешение AI: ${result.reason || result.aiSummary || 'нужен ответ владельца'}`,
+      reason: result.reason || result.aiSummary || 'AI не уверен',
+      fromName: last.fromName,
+    });
+    if (result.action === 'escalate') {
+      return { ok: false, reason: 'escalated', result, incoming: last, user };
+    }
+  }
+
+  if (result.action === 'reply' && result.reply) {
+    const fresh = await getChatById(chat.id);
+    if (
+      !force &&
+      (!fresh?.isEnabled || Number(fresh.pausedUntil || 0) > nowSec())
+    ) {
+      return { ok: false, reason: 'paused', result, incoming: last, user };
+    }
+
+    try {
+      if (settings.typingIndicator) {
+        try {
+          await api.sendChatAction({
+            chat_id: chat.tgChatId,
+            business_connection_id: connection.id,
+            action: 'typing',
+          });
+        } catch {
+          // Typing indicators are cosmetic.
+        }
+      }
+
+      await sendBusinessText({
+        connection,
+        chat,
+        settings,
+        text: result.reply,
+        kind: 'ai',
+        responseSec: Math.max(0, nowSec() - Number(last.createdAt || nowSec())),
+        tokensIn: result.usage?.in || 0,
+        tokensOut: result.usage?.out || 0,
+        latencyMs: result.latencyMs,
+        aiAction: result.action,
+        answeredMessageId: last.id,
+      });
+
+      if (result.needsHuman) {
+        const after = await getChatById(chat.id);
+        await updateChat(chat.id, {
+          unreadCount: Math.max(1, Number(after?.unreadCount || 0)),
+        });
+      }
+
+      return { ok: true, reply: result.reply, result, incoming: last, user };
+    } catch (e) {
+      await maybeNotifyError(user, settings, e, chat);
+      return { ok: false, reason: 'send_failed', error: e, result, incoming: last, user };
+    }
+  }
+
+  return { ok: false, reason: 'nothing', result, incoming: last, user };
+}

@@ -19,6 +19,8 @@ export const settings = table('settings', {
   opencodeModel: text('opencode_model').default('deepseek-v4.1-flash'),
   replyReasoningEffort: text('reply_reasoning_effort').default(''),
   replyTemperature: real('reply_temperature').default(0.35),
+  webSearchEnabled: boolean('web_search_enabled').default(false),
+  webSearchApiKey: text('web_search_api_key').default(''),
 
   aiEnabled: boolean('ai_enabled').default(true),
 
@@ -168,6 +170,7 @@ export const chats = table('chats', {
 
   isEnabled: boolean('is_enabled').default(true),
   pausedUntil: integer('paused_until').default(0),
+  aiProcessingAt: integer('ai_processing_at').default(0),
 
   lastIncomingAt: integer('last_incoming_at').default(0),
   lastOutgoingAt: integer('last_outgoing_at').default(0),

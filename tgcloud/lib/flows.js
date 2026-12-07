@@ -134,6 +134,27 @@ export async function sendAdminAiParamsScreen({ adminChatId, messageId, edit = f
   });
 }
 
+export async function sendAdminWebSearchScreen({ adminChatId, messageId, edit = false, user }) {
+  if (!isAdmin(user)) {
+    return showScreen({
+      chatId: adminChatId,
+      messageId,
+      screen: {
+        text: '⚠️ Недостаточно прав.',
+        keyboard: [[{ text: '🏠 Меню', callback_data: 'admin:home' }]],
+      },
+      edit,
+    });
+  }
+  const global = await getGlobalSettings();
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.adminWebSearchScreen({ global }),
+    edit,
+  });
+}
+
 export async function sendStyleScreen({ adminChatId, messageId, edit = false, user }) {
   const s = await getUserSettings(user.id);
   return showScreen({ chatId: adminChatId, messageId, screen: ui.styleScreen(s), edit });
@@ -619,6 +640,7 @@ export async function runUnreadReply({ adminChatId, user, chatId, force = true }
     chat_off: 'AI выключен в этом чате. Включите его и попробуйте снова.',
     paused: 'Чат на паузе. Снимите паузу и попробуйте снова.',
     off_hours: 'Сейчас нерабочее время. Нажмите «Ответить сейчас», чтобы проигнорировать расписание.',
+    busy: 'Бот уже обрабатывает сообщения в этом чате. Попробуйте через несколько секунд.',
     limit: res.limitText || 'Достигнут лимит AI-ответов.',
     too_old: 'Сообщение старше 24 часов — Telegram не разрешит ответить на него.',
     media: 'AI не отвечает на вложения без текста. Владельцу отправлена эскалация.',

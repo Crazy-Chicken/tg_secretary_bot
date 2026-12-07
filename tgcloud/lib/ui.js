@@ -173,12 +173,14 @@ OpenCode: ${global.opencodeApiKey ? '✅ ключ сохранён' : '❌ кл�
 Догон пауз: <b>${global.autoRetryExpired ? 'включён' : 'выключен'}</b>
 Контекст диалога: <b>${num(global.maxContextMessages || APP.maxContextMessages)}</b> сообщений
 Размышления: <b>${reasoningLabel(global.replyReasoningEffort)}</b> · температура: <b>${Number(global.replyTemperature ?? 0.35).toFixed(2)}</b>
+Веб-поиск: <b>${global.webSearchEnabled ? (global.webSearchApiKey ? 'включён' : 'включён без ключа') : 'выключен'}</b>
 
 <i>Здесь только то, что влияет на всех пользователей.</i>`,
     keyboard: [
       [btn('👥 Пользователи', 'users:0'), btn('🌐 Общие лимиты', 'adminlimits:menu')],
       [btn('⚙️ OpenCode', 'oc:menu'), btn('🧠 Контекст диалога', 'adminctx:menu')],
-      [btn('🎛 AI-параметры', 'adminai:menu'), btn('▶️ Догнать паузы', 'admin:cron')],
+      [btn('🎛 AI-параметры', 'adminai:menu'), btn('🌐 Веб-поиск', 'adminweb:menu')],
+      [btn('▶️ Догнать паузы', 'admin:cron')],
       [btn('⬅️ К разделам', 'admin:home')],
     ],
   };
@@ -237,6 +239,26 @@ export function adminAiParamsScreen({ global }) {
     keyboard: [
       ...effortRows,
       ...temperatureRows,
+      back('admin:global', '⬅️ К общим настройкам'),
+    ],
+  };
+}
+
+export function adminWebSearchScreen({ global }) {
+  const enabled = Boolean(global.webSearchEnabled);
+  const key = String(global.webSearchApiKey || '');
+  const keyLabel = key ? `✅ <code>${esc(key.slice(0, 6))}…${esc(key.slice(-4))}</code>` : '❌ не задан';
+  return {
+    text: `<b>🌐 Веб-поиск</b>
+
+Статус: <b>${enabled ? 'включён' : 'выключен'}</b>
+Ключ Tavily: ${keyLabel}
+
+<i>Если включено, перед ответом AI-секретарь ищет актуальную информацию в интернете и добавляет её в контекст. Используется Tavily: нужен API-ключ с <a href="https://tavily.com">tavily.com</a>. Поиск увеличивает время ответа и расход токенов. Если ключ не задан, поиск не выполняется.</i>`,
+    keyboard: [
+      [btn(enabled ? '⏸ Выключить поиск' : '▶️ Включить поиск', 'adminweb:toggle')],
+      [btn(key ? '🔑 Изменить ключ Tavily' : '🔑 Добавить ключ Tavily', 'adminweb:key')],
+      ...(key ? [[btn('🗑 Удалить ключ', 'adminweb:delete')]] : []),
       back('admin:global', '⬅️ К общим настройкам'),
     ],
   };

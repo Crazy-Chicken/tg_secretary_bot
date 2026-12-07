@@ -69,7 +69,9 @@ Key lib modules:
 | `lib/opencode.js` | OpenCode chat/models/usage API, session header, base URL. |
 | `lib/prompts.js` | Reply/summary/ask prompts. |
 | `lib/ai.js` | Reply generation, summaries, Q&A, connection test. |
-| `lib/retry.js` | Retry the latest unanswered incoming after unpausing or via "Ответить на непрочитанное". |
+| `lib/reply-runner.js` | One AI reply for a batch of unanswered incoming messages, with budgets, escalation, sending and web context. |
+| `lib/websearch.js` | Tavily web search and formatting of search context for replies. |
+| `lib/retry.js` | Retry unanswered incoming after unpausing or via "Ответить на непрочитанное" (uses the same batch runner). |
 | `lib/catchup.js` | Catch-up of expired pauses. Runs through the admin-only `/cron` command from the external cron, or the manual admin button in an emergency; never on every user action. |
 | `lib/messaging.js` | Send on behalf of the business account and persist the message. |
 | `lib/notify.js` | Escalations, error/limit notifications. |
@@ -92,6 +94,20 @@ Business-specific rules that bite:
   trigger an AI reply.
 - Telegram does **not** backfill chat history. Stats and summaries only cover
   messages observed after the connection was created.
+- Incoming messages are processed as a batch: `getUnansweredBatch` returns all
+  unanswered incoming after the last outgoing, and `runUnansweredBatch` sends
+  **one** AI reply for the batch. `chats.aiProcessingAt` is a short DB lock so
+  parallel webhook invocations do not answer the same burst twice; always
+  release it in `finally`. Obvious closing messages (`isNoReplyMessage`) are
+  skipped before the AI call; if the model returns `skip`, clear unread and do
+  not send anything. The reply prompt must tell the model to answer all
+  messages at once and to skip messages that need no reply.
+- Web search is optional and global (`webSearchEnabled` + `webSearchApiKey` in
+  `settings`). When ready, `reply-runner` calls Tavily and adds formatted
+  results to the reply prompt; a search failure must not block the reply.
+  Telegram Business does not support `setMessageReaction` with
+  `business_connection_id`, so do not add a reaction setting expecting it to
+  work in business chats.
 - Inline callback buttons do not work inside business chats; the admin panel is
   in the bot's own private chat.
 - There is no cron on Serverless. The optional "auto digest" runs on `/start`
@@ -110,14 +126,16 @@ Business-specific rules that bite:
   no users yet, the first user becomes admin to avoid a lockout. New users get
   the `limited` role.
 - `settings` is global (OpenCode key/model/base, default limits, cron, dialog
-  context depth, reply reasoning/temperature). Personal style/schedule/
-  notifications/retention live in `user_settings`. Use `getGlobalSettings` for
-  admin/OpenCode and `getUserSettings` / `effectiveSettings` for personal
-  screens and business replies. `maxContextMessages` is admin-wide:
-  `effectiveSettings` lets the global value win over the legacy per-user column.
-  The admin controls context in **🛠 Общие настройки → 🧠 Контекст диалога**
-  (`adminctx:*` callbacks) and reasoning/temperature in
-  **🛠 Общие настройки → 🎛 AI-параметры** (`adminai:*` callbacks).
+  context depth, reply reasoning/temperature, Tavily web search). Personal
+  style/schedule/notifications/retention live in `user_settings`. Use
+  `getGlobalSettings` for admin/OpenCode and `getUserSettings` /
+  `effectiveSettings` for personal screens and business replies.
+  `maxContextMessages` is admin-wide: `effectiveSettings` lets the global value
+  win over the legacy per-user column. The admin controls context in
+  **🛠 Общие настройки → 🧠 Контекст диалога** (`adminctx:*` callbacks),
+  reasoning/temperature in **🛠 Общие настройки → 🎛 AI-параметры**
+  (`adminai:*` callbacks), and web search in **🛠 Общие настройки → 🌐 Веб-поиск**
+  (`adminweb:*` callbacks).
 - Data isolation is by `app_user_id` on `connections`, `chats`, `messages`,
   `ai_runs`, and `summaries`. Ordinary users may only access rows matching their
   `users.id`; admins may inspect any user. Never add an unscoped list/stat query

@@ -1,5 +1,5 @@
 import { db } from 'sdk';
-import { and, asc, eq, gt, gte, lte, lt, desc, inArray, ne, sql } from 'sdk/db';
+import { and, asc, eq, gt, gte, lte, lt, desc, inArray, ne, or, sql } from 'sdk/db';
 import {
   connections,
   chats,
@@ -416,6 +416,77 @@ export async function getHistory(chatId, limit = APP.maxContextMessages) {
     .limit(Math.max(1, Number(limit) || APP.maxContextMessages))
     .all();
   return rows.reverse();
+}
+
+export async function getUnansweredBatch(chatId, { afterId = 0 } = {}) {
+  const id = Number(chatId);
+  if (!id) return [];
+
+  const lastOutgoing = await db
+    .select()
+    .from(messages)
+    .where(
+      and(
+        eq(messages.chatId, id),
+        inArray(messages.direction, ['ai', 'owner']),
+        ne(messages.aiAction, 'away'),
+        eq(messages.isDeleted, false),
+      ),
+    )
+    .orderBy(desc(messages.id))
+    .get();
+  const after = Math.max(Number(afterId || 0), Number(lastOutgoing?.id || 0));
+
+  const rows = await db
+    .select()
+    .from(messages)
+    .where(
+      and(
+        eq(messages.chatId, id),
+        eq(messages.direction, 'in'),
+        eq(messages.isDeleted, false),
+        gt(messages.id, after),
+      ),
+    )
+    .orderBy(desc(messages.id))
+    .limit(12)
+    .all();
+  return rows
+    .reverse()
+    .filter((m) => !['skip', 'escalate'].includes(String(m.aiAction || '')));
+}
+
+export function batchText(batch) {
+  return (batch || [])
+    .map((m, index) => {
+      const who = m.fromName ? `${m.fromName}: ` : '';
+      return `${index + 1}. ${who}${clip(m.text || '[сообщение]', 1200)}`;
+    })
+    .join('\n');
+}
+
+export async function acquireChatAiLock(chatId, ttlSec = 180) {
+  const id = Number(chatId);
+  if (!id) return false;
+  const now = nowSec();
+  const stale = now - Math.max(30, Number(ttlSec) || 180);
+  const result = await db
+    .update(chats)
+    .set({ aiProcessingAt: now, updatedAt: now })
+    .where(
+      and(
+        eq(chats.id, id),
+        or(eq(chats.aiProcessingAt, 0), lt(chats.aiProcessingAt, stale)),
+      ),
+    )
+    .run();
+  return Number(result?.rowsAffected || 0) > 0;
+}
+
+export async function releaseChatAiLock(chatId) {
+  const id = Number(chatId);
+  if (!id) return;
+  await db.update(chats).set({ aiProcessingAt: 0, updatedAt: nowSec() }).where(eq(chats.id, id)).run();
 }
 
 export async function getMessagesForPeriod(chatId, from, to, limit = 30) {
