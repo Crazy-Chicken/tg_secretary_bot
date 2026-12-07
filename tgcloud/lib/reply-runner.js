@@ -59,20 +59,64 @@ function lastOf(list) {
   return list[list.length - 1];
 }
 
-function webQuery(batch) {
-  const texts = (batch || [])
-    .filter((m) => !isMediaOnly(m) && !isNoReplyMessage(m))
-    .map((m) =>
-      String(m.text || '')
-        .replace(/^\[voice\]\s*/i, '')
-        .replace(/(слыш|слушай|скажи|пожалуйста|плиз|пж|мне лень|лень|смотреть)/gi, ' ')
-        .replace(/\s+/g, ' ')
-        .trim(),
-    )
+const WEB_QUERY_STOP = new Set([
+  'а', 'бы', 'было', 'быть', 'будет', 'буду', 'будешь', 'вас', 'варианты',
+  'вот', 'все', 'всё', 'вы', 'давай', 'давайте', 'дай', 'другие', 'другой',
+  'его', 'её', 'ее', 'если', 'есть', 'ещё', 'еще', 'же', 'здесь', 'и', 'из',
+  'иди', 'использовать', 'которые', 'которая', 'которое', 'который', 'ли',
+  'меня', 'мне', 'можно', 'можешь', 'мы', 'надо', 'найди', 'нас', 'ну',
+  'нужно', 'он', 'она', 'они', 'пенять', 'пж', 'плиз', 'поищи', 'покажи',
+  'пожалуйста', 'пользоваться', 'посоветуй', 'посчитай', 'просто', 'продолж',
+  'подбери', 'подробнее', 'подскажи', 'пришли', 'про', 'расскажи', 'с',
+  'сделай', 'скинь', 'сравни', 'тебе', 'тебя', 'то', 'ты', 'уже', 'хочу',
+  'хочешь', 'что-то', 'чтобы', 'эта', 'эти', 'этим', 'это', 'этот', 'я',
+]);
+
+function stripQueryWord(word) {
+  return String(word || '').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+}
+
+function cleanWebQuery(text) {
+  const words = String(text || '')
+    .replace(/^\[voice\]\s*/i, '')
+    .replace(/[«»"']/g, ' ')
+    .split(/\s+/)
+    .map(stripQueryWord)
     .filter(Boolean)
-    .filter((t) => !/^(привет|здравствуйте|хай|добрый день|добрый вечер|hello|hi)[!,. ]*$/i.test(t))
-    .slice(-3);
-  return clip(texts.join(' '), 400);
+    .filter((word) => !WEB_QUERY_STOP.has(word.toLowerCase()));
+  return words
+    .join(' ')
+    .replace(/(^|\s)мсп(?=\s*(?:-?\s*)?сервер)/gi, '$1MCP')
+    .replace(/(^|\s)мсп-сервер/gi, '$1MCP-сервер')
+    .replace(/(^|\s)смешнее(?=\s|$)/gi, '$1смешные')
+    .replace(/(^|\s)сервера(?=\s|$)/gi, '$1серверы')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function webQuery(batch) {
+  const messages = (batch || []).filter(
+    (m) => !isMediaOnly(m) && !isNoReplyMessage(m),
+  );
+  const cleaned = messages.map((m) => cleanWebQuery(m.text)).filter(Boolean);
+  if (!cleaned.length) return '';
+
+  const lastRaw = String(lastOf(messages)?.text || '')
+    .replace(/^\[voice\]\s*/i, '')
+    .trim();
+  const lastClean = cleaned[cleaned.length - 1] || '';
+  const followUp =
+    /^(а\s+)?(ещё|еще|другие|другой|варианты|подробнее|продолж|давай|не то|неплохо)(\s|$)/i.test(
+      lastRaw,
+    ) || lastClean.split(/\s+/).filter(Boolean).length < 2;
+
+  // Follow-ups like "ещё варианты" only make sense together with the previous
+  // request. A normal task/question is searched on its own, without dragging
+  // in older small talk.
+  if (followUp) {
+    return clip(cleaned.slice(-3).join(' '), 400);
+  }
+  return clip(lastClean, 400);
 }
 
 /**
@@ -214,9 +258,10 @@ export async function runUnansweredBatch({
       );
 
       let webContext = '';
-      if (webSearchReady(settings)) {
+      const query = webQuery(batch);
+      if (webSearchReady(settings) && query) {
         try {
-          webContext = formatWebContext(await searchWeb(settings, webQuery(batch)));
+          webContext = formatWebContext(await searchWeb(settings, query));
         } catch (e) {
           // Search must never block the reply itself.
           console.warn('web search failed', e?.message || e);

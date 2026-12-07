@@ -27,6 +27,17 @@ function bytesToBase64(bytes) {
   return out;
 }
 
+function looksLikeAnalysis(text) {
+  const t = String(text || '').trim();
+  if (!t || t.length > 1500) return true;
+  return (
+    /\b(the user|user wants|the audio|let me|i need to|i will|i'll|transcrib|speech|reasoning|audio says)\b/i.test(
+      t,
+    ) ||
+    /(пользователь|аудио|запис[ьи]|распозна|расшифров|мне нужно|попробу|слушаю)/i.test(t)
+  );
+}
+
 export async function transcribeVoice({
   settings,
   message,
@@ -62,6 +73,11 @@ export async function transcribeVoice({
       model,
       messages: [
         {
+          role: 'system',
+          content:
+            'Ты — точный транскрайбер речи. Не рассуждай и ничего не объясняй. Верни только распознанный текст.',
+        },
+        {
           role: 'user',
           content: [
             {
@@ -77,6 +93,10 @@ export async function transcribeVoice({
       ],
       temperature: 0,
       maxTokens: 1800,
+      // mimo otherwise puts the transcript into reasoning_content and leaves
+      // content empty, which looked like a failed transcription.
+      reasoningEffort: 'none',
+      allowEmpty: true,
       sessionId: sessionFor('voice', message.id || fileId),
     });
   } catch (e) {
@@ -92,6 +112,33 @@ export async function transcribeVoice({
     throw e;
   }
 
+  let transcript = String(result.text || '').trim();
+  if (!transcript) {
+    // Some models still return the transcript in reasoning_content even when
+    // reasoning is disabled. Accept it only when it looks like plain text,
+    // not like the model's internal analysis.
+    const reasoning = String(
+      result.raw?.choices?.[0]?.message?.reasoning_content ||
+        result.raw?.choices?.[0]?.message?.reasoning ||
+        '',
+    ).trim();
+    if (reasoning && !looksLikeAnalysis(reasoning)) transcript = reasoning;
+  }
+
+  if (!transcript) {
+    const error = new Error('Модель не вернула текст распознавания.');
+    await recordAiRun({
+      appUserId,
+      chatId,
+      kind: 'voice',
+      model: result.model || model,
+      latencyMs: Date.now() - started,
+      ok: false,
+      error: error.message,
+    });
+    throw error;
+  }
+
   await recordAiRun({
     appUserId,
     chatId,
@@ -104,5 +151,5 @@ export async function transcribeVoice({
     ok: true,
   });
 
-  return clip(String(result.text || '').trim(), 4000);
+  return clip(transcript, 4000);
 }

@@ -135,10 +135,14 @@ Business-specific rules that bite:
   them via `api.getFileContent` and transcribes with `settings.voiceModel`
   (default `mimo-v2.6-flash`). The voice model must support `audio/ogg` and
   Chat Completions; the transcription is recorded as an `ai_runs` row and then
-  flows through the normal text reply pipeline. Voice is conservative: only a
-  clear informational question may auto-reply; personal/emotional/joking/
-  flirtatious/imperative voice messages are forced to escalation and must not
-  send a reply. If transcription fails, the media-only fallback escalates to
+  flows through the normal text reply pipeline. Voice follows the same context
+  rules as text: questions and requests the AI can fulfill (find, explain,
+  recommend, calculate, show, translate, remind, search) may auto-reply, while
+  personal/emotional/intimate/flirtatious/relationship/greeting messages and
+  owner decisions escalate. When unsure, the model must escalate. The voice
+  request uses `reasoning_effort: none`; mimo otherwise returns the transcript
+  in `reasoning_content` with empty `content`, which was misread as a failed
+  transcription. If transcription fails, the media-only fallback escalates to
   the owner. Replies are text.
 - Escalation cards offer both manual reply (`adm:reply`) and an AI reply
   (`adm:ai`). The AI path calls `retryUnread` with `includeEscalated` and

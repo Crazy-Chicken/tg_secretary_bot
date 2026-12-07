@@ -23,17 +23,6 @@ function normalizeAction(value, reply) {
   return reply ? 'reply' : 'skip';
 }
 
-function voiceNeedsReply(text) {
-  const clean = String(text || '').replace(/^\[voice\]\s*/i, '').trim();
-  if (!clean) return false;
-  return (
-    /[?]/.test(clean) ||
-    /(^|\s)(как|какой|какая|какие|сколько|где|когда|почему|зачем|можно|есть ли|подскаж|скажи|расскаж|what|how|when|where|why|price|cost)(\s|$)/i.test(
-      clean,
-    )
-  );
-}
-
 function replyReasoningEffort(settings) {
   const value = String(settings?.replyReasoningEffort || '').trim().toLowerCase();
   return value && value !== 'auto' ? value : '';
@@ -124,21 +113,6 @@ export async function generateReply({
   if (forceReply && action !== 'reply' && reply) action = 'reply';
   if (action !== 'reply') reply = '';
 
-  // Voice notes are more personal than text. Auto-reply only to clear
-  // information requests; everything else waits for the owner. An explicit
-  // "Reply with AI" action bypasses this check.
-  let forcedVoiceEscalation = false;
-  if (
-    !forceReply &&
-    incoming?.mediaType === 'voice' &&
-    action === 'reply' &&
-    !voiceNeedsReply(incoming.text)
-  ) {
-    action = 'escalate';
-    reply = '';
-    forcedVoiceEscalation = true;
-  }
-
   // A forced AI reply is already the owner's decision; don't send a second
   // escalation card when the model merely flags "needs_human".
   const needsHuman =
@@ -156,13 +130,7 @@ export async function generateReply({
   const urgency = ['low', 'normal', 'high'].includes(urgencyRaw)
     ? urgencyRaw
     : 'normal';
-  const reason = clip(
-    String(
-      parsed?.reason ||
-        (forcedVoiceEscalation ? 'Голосовое сообщение требует личного ответа владельца' : ''),
-    ).trim(),
-    400,
-  );
+  const reason = clip(String(parsed?.reason || '').trim(), 400);
   const aiSummary = clip(String(parsed?.summary || parsed?.reason || '').trim(), 400);
 
   await recordAiRun({
