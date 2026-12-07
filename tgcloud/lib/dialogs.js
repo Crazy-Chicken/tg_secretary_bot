@@ -449,7 +449,7 @@ export async function getUnansweredBatch(chatId, { afterId = 0 } = {}) {
       ),
     )
     .orderBy(desc(messages.id))
-    .limit(12)
+    .limit(20)
     .all();
   return rows
     .reverse()
