@@ -360,7 +360,7 @@ export async function getMcpToolset(appUserId) {
   return { tools, byName };
 }
 
-function formatToolResult(result) {
+function formatToolResult(result, maxChars = 4000) {
   const parts = [];
   for (const item of Array.isArray(result?.content) ? result.content : []) {
     if (item?.type === 'text' && item.text) parts.push(String(item.text));
@@ -381,12 +381,12 @@ function formatToolResult(result) {
       // Ignore.
     }
   }
-  const text = clip(parts.join('\n'), 4000);
+  const text = clip(parts.join('\n'), maxChars);
   if (result?.isError) return `Ошибка инструмента: ${text || 'нет описания'}`;
   return text || 'Инструмент вернул пустой результат.';
 }
 
-export async function callMcpTool(binding, args) {
+export async function callMcpTool(binding, args, { maxChars = 4000 } = {}) {
   const { server, toolName } = binding || {};
   if (!server || !toolName) throw new McpError('Инструмент MCP не найден.');
   await ensureInitialized(server);
@@ -394,5 +394,5 @@ export async function callMcpTool(binding, args) {
     name: toolName,
     arguments: args && typeof args === 'object' ? args : {},
   });
-  return formatToolResult(result);
+  return formatToolResult(result, maxChars);
 }

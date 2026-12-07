@@ -1,4 +1,5 @@
 import { fetch } from 'sdk';
+import { mcpWebSearch } from './mcp-search.js';
 import { clip } from './util.js';
 
 const TAVILY_URL = 'https://api.tavily.com/search';
@@ -349,6 +350,11 @@ export async function searchWeb(settings, query, { maxResults = 8 } = {}) {
     const special = await specialSearch(q);
     if (special) return special;
   }
+
+  // Built-in keyless MCP search (Exa / Parallel / You.com), then the
+  // configured Tavily/Brave/Serper provider as a fallback.
+  const mcpResult = await mcpWebSearch(q);
+  if (mcpResult) return mcpResult;
   if (!settings.webSearchApiKey) return { ok: false, reason: 'no_key' };
 
   const provider = String(settings.webSearchProvider || 'tavily').toLowerCase();
@@ -371,7 +377,12 @@ export async function searchWeb(settings, query, { maxResults = 8 } = {}) {
 export function formatWebContext(search) {
   if (!search?.ok) return '';
   const lines = [];
-  if (search.answer) lines.push(`Краткий ответ поиска: ${search.answer}`);
+  if (search.answer) {
+    const label = String(search.provider || '').includes('mcp')
+      ? 'Результаты веб-поиска'
+      : 'Краткий ответ поиска';
+    lines.push(`${label}: ${search.answer}`);
+  }
   for (const r of search.results) {
     const date = r.published ? `[${r.published}] ` : '';
     lines.push(`- ${date}${r.title || 'Источник'}${r.url ? ` (${r.url})` : ''}: ${r.content}`);

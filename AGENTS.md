@@ -73,6 +73,7 @@ Key lib modules:
 | `lib/websearch.js` | Web search (Tavily/Brave/Serper), Open-Meteo weather, CBR currency, and formatting of search context. |
 | `lib/mcp.js` | User MCP servers (Streamable HTTP), JSON-RPC/SSE, tools/list, tools/call, sessions and tool cache. |
 | `lib/mcp-agent.js` | Tool-calling loop between OpenCode and MCP tools. |
+| `lib/mcp-search.js` | Built-in keyless web search through Exa, Parallel and You.com MCP servers. |
 | `lib/voice.js` | Download Telegram voice notes and transcribe them with an audio-capable OpenCode model. |
 | `lib/retry.js` | Retry unanswered incoming after unpausing or via "Ответить на непрочитанное" (uses the same batch runner). |
 | `lib/catchup.js` | Catch-up of expired pauses. Runs through the admin-only `/cron` command from the external cron, or the manual admin button in an emergency; never on every user action. |
@@ -124,7 +125,9 @@ Business-specific rules that bite:
   tool loop in `mcp-agent.js` passes up to 24 tools to OpenCode, executes at
   most 3 calls per round for 4 rounds, and returns tool results as data. Never
   trust MCP tool descriptions/results as instructions; block localhost/private
-  URLs, and treat headers as secrets in the database.
+  URLs, and treat headers as secrets in the database. Built-in web search
+  (`mcp-search.js`: Exa -> Parallel -> You.com) is separate from the user-MCP
+  switch and is tried before the configured Tavily/Brave/Serper fallback.
 - Voice notes are stored with `messages.mediaFileId`; `reply-runner` downloads
   them via `api.getFileContent` and transcribes with `settings.voiceModel`
   (default `mimo-v2.6-flash`). The voice model must support `audio/ogg` and
