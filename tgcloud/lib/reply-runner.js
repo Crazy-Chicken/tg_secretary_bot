@@ -98,7 +98,9 @@ export async function runUnansweredBatch({
     return { ok: false, reason: 'too_old', incoming: last };
   }
 
-  if (batch.every(isNoReplyMessage)) {
+  // An explicit "Reply with AI" overrides the heuristic: the owner wants a
+  // generated reply even for a short/closing message.
+  if (!forceReply && batch.every(isNoReplyMessage)) {
     for (const message of batch) {
       await updateIncomingClassification(message.id, {
         aiAction: 'skip',
@@ -161,7 +163,7 @@ export async function runUnansweredBatch({
   }
 
   // A voice note can turn out to be a simple closing after transcription.
-  if (batch.every(isNoReplyMessage)) {
+  if (!forceReply && batch.every(isNoReplyMessage)) {
     for (const message of batch) {
       await updateIncomingClassification(message.id, {
         aiAction: 'skip',

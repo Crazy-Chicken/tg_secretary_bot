@@ -22,19 +22,25 @@ function styleLines(settings) {
   ].join('\n');
 }
 
-export function buildReplySystemPrompt({ settings, connection, chat, incoming }) {
+export function buildReplySystemPrompt({ settings, connection, chat, incoming, forceReply = false }) {
   const owner = connection?.ownerName || 'владелец аккаунта';
   const time = fmtDateTime(nowSec(), settings.timezone);
   const signature = String(settings.signature || '').trim();
   const instructions = String(settings.instructions || '').trim();
   const knowledge = String(settings.knowledge || '').trim();
   const chatInstructions = String(chat?.instructions || '').trim();
+  const voiceBlock =
+    incoming?.mediaType === 'voice'
+      ? forceReply
+        ? '\nГОЛОСОВОЕ СООБЩЕНИЕ\nЭто расшифровка голосового сообщения. Владелец уже видел эскалацию и явно нажал «Ответить через AI». Обязательно верни action "reply" и сформулируй ответ по контексту. Если данных не хватает, ответь максимально аккуратно, но не возвращай "escalate" и не оставляй reply пустым. Не выдумывай факты, цены и обещания; при необходимости используй результаты поиска.\n'
+        : '\nГОЛОСОВОЕ СООБЩЕНИЕ\nЭто расшифровка голосового сообщения. Если это не прямой информационный вопрос (погода, цена, адрес, время, наличие, доставка), а личное, эмоциональное, шутливое, флирт, приветствие или просьба сделать что-то для владельца — верни action "escalate" с пустым reply. Не отвечай на такое голосовое без владельца.\n'
+      : '';
 
   return `Ты — персональный AI-секретарь Telegram-аккаунта. Владельца зовут ${owner}. Ты помогаешь вести личные переписки и отвечаешь собеседникам от имени владельца.
 
 Сейчас: ${time} (${settings.timezone || 'Europe/Moscow'}).
 Чат: ${chat?.title || 'без названия'}${chat?.username ? ` (@${chat.username})` : ''}.
-${incoming?.mediaType === 'voice' ? '\nГОЛОСОВОЕ СООБЩЕНИЕ\nЭто расшифровка голосового сообщения. Если это не прямой информационный вопрос (погода, цена, адрес, время, наличие, доставка), а личное, эмоциональное, шутливое, флирт, приветствие или просьба сделать что-то для владельца — верни action "escalate" с пустым reply. Не отвечай на такое голосовое без владельца.\n' : ''}
+${voiceBlock}
 
 СТИЛЬ ОТВЕТА
 ${styleLines(settings)}
@@ -111,7 +117,7 @@ export function buildReplyMessages({ settings, connection, chat, history, incomi
   return [
     {
       role: 'system',
-      content: buildReplySystemPrompt({ settings, connection, chat, incoming }),
+      content: buildReplySystemPrompt({ settings, connection, chat, incoming, forceReply }),
     },
     {
       role: 'user',

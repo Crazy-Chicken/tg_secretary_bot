@@ -118,22 +118,35 @@ export async function generateReply({
   }
 
   if (action === 'reply' && !reply) action = 'skip';
+
+  // The owner pressed "Reply with AI": use any text the model produced even
+  // if it was cautious enough to return "escalate" or "skip".
+  if (forceReply && action !== 'reply' && reply) action = 'reply';
   if (action !== 'reply') reply = '';
 
   // Voice notes are more personal than text. Auto-reply only to clear
-  // information requests; everything else waits for the owner.
+  // information requests; everything else waits for the owner. An explicit
+  // "Reply with AI" action bypasses this check.
   let forcedVoiceEscalation = false;
-  if (incoming?.mediaType === 'voice' && action === 'reply' && !voiceNeedsReply(incoming.text)) {
+  if (
+    !forceReply &&
+    incoming?.mediaType === 'voice' &&
+    action === 'reply' &&
+    !voiceNeedsReply(incoming.text)
+  ) {
     action = 'escalate';
     reply = '';
     forcedVoiceEscalation = true;
   }
 
+  // A forced AI reply is already the owner's decision; don't send a second
+  // escalation card when the model merely flags "needs_human".
   const needsHuman =
-    parsed?.needs_human === true ||
-    parsed?.needs_human === 1 ||
-    String(parsed?.needs_human || '').toLowerCase() === 'true' ||
-    action === 'escalate';
+    action === 'escalate' ||
+    (!forceReply &&
+      (parsed?.needs_human === true ||
+        parsed?.needs_human === 1 ||
+        String(parsed?.needs_human || '').toLowerCase() === 'true'));
   const topic = clip(String(parsed?.topic || 'другое').trim() || 'другое', 60);
   const sentimentRaw = String(parsed?.sentiment || '').toLowerCase();
   const urgencyRaw = String(parsed?.urgency || '').toLowerCase();

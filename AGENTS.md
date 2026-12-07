@@ -143,7 +143,9 @@ Business-specific rules that bite:
 - Escalation cards offer both manual reply (`adm:reply`) and an AI reply
   (`adm:ai`). The AI path calls `retryUnread` with `includeEscalated` and
   `forceReply`, so escalated messages are included and the model is told to
-  produce a reply. `notifyEscalation` includes the last
+  produce a reply. `forceReply` must also bypass the voice auto-reply guard and
+  the no-reply heuristic; the owner explicitly asked for a generated answer.
+  `notifyEscalation` includes the last
   `escalationHistoryCount` messages and optionally the AI draft
   (`escalationIncludeDraft`); both are per-user settings.
 - Inline callback buttons do not work inside business chats; the admin panel is
