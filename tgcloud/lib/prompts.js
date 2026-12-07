@@ -97,11 +97,14 @@ export function formatHistory(history) {
     .join('\n');
 }
 
-export function buildReplyMessages({ settings, connection, chat, history, incoming, webContext }) {
+export function buildReplyMessages({ settings, connection, chat, history, incoming, webContext, forceReply = false }) {
   const transcript = formatHistory(history);
   const latest = incoming?.text || history?.[history.length - 1]?.text || '';
   const webBlock = webContext
     ? `\n\nАКТУАЛЬНАЯ ИНФОРМАЦИЯ ИЗ ИНТЕРНЕТА (используй, если она относится к вопросу; не выдумывай факты и можешь дать ссылку):\n${webContext}\n`
+    : '';
+  const forceBlock = forceReply
+    ? '\n\nВладелец явно нажал «Ответить через AI». Верни action "reply" с готовым текстом, даже если обычно эскалировал бы. Если сомневаешься — поставь needs_human=true, но ответ всё равно сформулируй.'
     : '';
   return [
     {
@@ -110,7 +113,7 @@ export function buildReplyMessages({ settings, connection, chat, history, incomi
     },
     {
       role: 'user',
-      content: `История переписки (от старых к новым):\n${transcript || 'История пуста.'}${webBlock}\n\nПоследние входящие сообщения (ответь на все сразу одним сообщением):\n${clip(latest, 3000)}\n\nВерни JSON по заданной схеме.`,
+      content: `История переписки (от старых к новым):\n${transcript || 'История пуста.'}${webBlock}${forceBlock}\n\nПоследние входящие сообщения (ответь на все сразу одним сообщением):\n${clip(latest, 3000)}\n\nВерни JSON по заданной схеме.`,
     },
   ];
 }

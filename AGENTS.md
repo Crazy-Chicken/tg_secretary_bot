@@ -116,6 +116,12 @@ Business-specific rules that bite:
   route every query through the selected provider. Telegram Business does not
   support `setMessageReaction` with `business_connection_id`, so do not add a
   reaction setting expecting it to work in business chats.
+- Escalation cards offer both manual reply (`adm:reply`) and an AI reply
+  (`adm:ai`). The AI path calls `retryUnread` with `includeEscalated` and
+  `forceReply`, so escalated messages are included and the model is told to
+  produce a reply. `notifyEscalation` includes the last
+  `escalationHistoryCount` messages and optionally the AI draft
+  (`escalationIncludeDraft`); both are per-user settings.
 - Inline callback buttons do not work inside business chats; the admin panel is
   in the bot's own private chat.
 - There is no cron on Serverless. The optional "auto digest" runs on `/start`

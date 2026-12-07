@@ -83,8 +83,10 @@ export async function runUnansweredBatch({
   settings,
   global,
   force = false,
+  includeEscalated = false,
+  forceReply = false,
 }) {
-  let batch = await getUnansweredBatch(chat.id);
+  let batch = await getUnansweredBatch(chat.id, { includeEscalated });
   if (!batch.length) return { ok: false, reason: 'nothing' };
 
   let last = lastOf(batch);
@@ -178,9 +180,13 @@ export async function runUnansweredBatch({
         },
         history,
         webContext,
+        forceReply,
       });
 
-      const newer = await getUnansweredBatch(chat.id, { afterId: last.id });
+      const newer = await getUnansweredBatch(chat.id, {
+        afterId: last.id,
+        includeEscalated,
+      });
       if (!newer.length) break;
       batch = batch.concat(newer);
       if (attempt === 2) break;
@@ -218,6 +224,10 @@ export async function runUnansweredBatch({
       text: `Клиент: ${batchText(batch)}\n\nРешение AI: ${result.reason || result.aiSummary || 'нужен ответ владельца'}`,
       reason: result.reason || result.aiSummary || 'AI не уверен',
       fromName: last.fromName,
+      draft: result.reply,
+      topic: result.topic,
+      urgency: result.urgency,
+      summary: result.aiSummary,
     });
     if (result.action === 'escalate') {
       return { ok: false, reason: 'escalated', result, incoming: last, user };

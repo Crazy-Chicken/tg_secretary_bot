@@ -12,7 +12,12 @@ import { isWithinWorkHours, nowSec } from './util.js';
 
 // Process all unanswered incoming messages after an unpause or the
 // "Ответить на непрочитанное" button. One AI reply covers the whole batch.
-export async function retryUnread({ chatId, force = false }) {
+export async function retryUnread({
+  chatId,
+  force = false,
+  includeEscalated = false,
+  forceReply = false,
+}) {
   const chat = await getChatById(chatId);
   if (!chat) return { ok: false, reason: 'chat_not_found' };
 
@@ -52,6 +57,8 @@ export async function retryUnread({ chatId, force = false }) {
       settings,
       global,
       force,
+      includeEscalated,
+      forceReply,
     });
   } finally {
     await releaseChatAiLock(chat.id);

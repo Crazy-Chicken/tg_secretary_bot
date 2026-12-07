@@ -677,6 +677,8 @@ export function notificationsScreen(s, pausePresets = []) {
 Уведомлять о каждом AI-ответе: <b>${s.notifyOnAiReply ? 'да' : 'нет'}</b>
 Уведомлять об ошибках: <b>${s.notifyOnError ? 'да' : 'нет'}</b>
 Автосводка при заходе раз в 24 часа: <b>${s.autoDigestEnabled ? 'включена' : 'выключена'}</b>
+История в эскалации: <b>${Number(s.escalationHistoryCount || 0)} сообщений</b>
+Черновик AI в эскалации: <b>${s.escalationIncludeDraft ? 'включён' : 'выключен'}</b>
 
 Пауза после вашего ответа: <b>${s.pauseMinutes ? `${s.pauseMinutes} мин` : 'выключена'}</b>
 Доступные варианты: ${esc(options)}
@@ -685,6 +687,7 @@ export function notificationsScreen(s, pausePresets = []) {
     keyboard: [
       [btn(`Эскалации: ${s.escalationEnabled ? 'вкл' : 'выкл'}`, 'notif:esc'), btn(`AI-ответы: ${s.notifyOnAiReply ? 'вкл' : 'выкл'}`, 'notif:reply')],
       [btn(`Ошибки: ${s.notifyOnError ? 'вкл' : 'выкл'}`, 'notif:error'), btn(`Автосводка: ${s.autoDigestEnabled ? 'вкл' : 'выкл'}`, 'notif:digest')],
+      [btn(`📜 История: ${Number(s.escalationHistoryCount || 0)}`, 'notif:eshist'), btn(`🤖 Черновик: ${s.escalationIncludeDraft ? 'вкл' : 'выкл'}`, 'notif:esdraft')],
       [btn(`Пауза: ${s.pauseMinutes ? `${s.pauseMinutes} мин` : 'выкл'}`, 'notif:pause')],
       back('main'),
     ],

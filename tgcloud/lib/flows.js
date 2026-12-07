@@ -659,7 +659,14 @@ export async function runSummary({ adminChatId, user, scope = 'global', chatId =
   }
 }
 
-export async function runUnreadReply({ adminChatId, user, chatId, force = true }) {
+export async function runUnreadReply({
+  adminChatId,
+  user,
+  chatId,
+  force = true,
+  includeEscalated = false,
+  forceReply = false,
+}) {
   const chat = await D.getChatById(chatId);
   if (!chat || (!isAdmin(user) && Number(chat.appUserId) !== Number(user.id))) {
     return showScreen({
@@ -676,7 +683,12 @@ export async function runUnreadReply({ adminChatId, user, chatId, force = true }
 
   let res;
   try {
-    res = await retryUnread({ chatId: chat.id, force });
+    res = await retryUnread({
+      chatId: chat.id,
+      force,
+      includeEscalated,
+      forceReply,
+    });
   } catch (e) {
     res = { ok: false, reason: 'error', error: e };
   }

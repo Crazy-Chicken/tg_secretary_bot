@@ -552,6 +552,21 @@ async function route({ data, adminChatId, messageId, userId, user }) {
       await F.sendMyLimitsScreen({ adminChatId, messageId, edit, user });
       return;
     }
+    if (action === 'eshist') {
+      const values = [0, 3, 5, 10];
+      const index = values.indexOf(Number(s.escalationHistoryCount));
+      const next = values[(index + 1) % values.length];
+      await updateUserSettings(user.id, { escalationHistoryCount: next });
+      await F.sendNotificationsScreen({ adminChatId, messageId, edit, user });
+      return;
+    }
+    if (action === 'esdraft') {
+      await updateUserSettings(user.id, {
+        escalationIncludeDraft: !s.escalationIncludeDraft,
+      });
+      await F.sendNotificationsScreen({ adminChatId, messageId, edit, user });
+      return;
+    }
     if (action === 'pause') {
       const g = await getGlobalSettings();
       const values = pauseMinutePresets(g);
@@ -835,6 +850,17 @@ async function route({ data, adminChatId, messageId, userId, user }) {
     const id = Number(parts[2] || 0);
     const chat = await canAccessChat(user, id);
     if (!chat) return;
+    if (action === 'ai') {
+      await F.runUnreadReply({
+        adminChatId,
+        user,
+        chatId: chat.id,
+        force: true,
+        includeEscalated: true,
+        forceReply: true,
+      });
+      return;
+    }
     if (action === 'reply') {
       await setAdminState(userId, 'await_manual_reply', { chatId: chat.id });
       await promptText(

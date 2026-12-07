@@ -50,6 +50,8 @@ export const settings = table('settings', {
   awayText: text('away_text').default('Сейчас нерабочее время. Отвечу в рабочие часы.'),
 
   escalationEnabled: boolean('escalation_enabled').default(true),
+  escalationHistoryCount: integer('escalation_history_count').default(5),
+  escalationIncludeDraft: boolean('escalation_include_draft').default(true),
   notifyOnAiReply: boolean('notify_on_ai_reply').default(false),
   notifyOnError: boolean('notify_on_error').default(true),
   autoDigestEnabled: boolean('auto_digest_enabled').default(false),
@@ -130,6 +132,8 @@ export const userSettings = table('user_settings', {
   awayText: text('away_text').default('Сейчас нерабочее время. Отвечу в рабочие часы.'),
 
   escalationEnabled: boolean('escalation_enabled').default(true),
+  escalationHistoryCount: integer('escalation_history_count').default(5),
+  escalationIncludeDraft: boolean('escalation_include_draft').default(true),
   notifyOnAiReply: boolean('notify_on_ai_reply').default(false),
   notifyOnError: boolean('notify_on_error').default(true),
   autoDigestEnabled: boolean('auto_digest_enabled').default(false),

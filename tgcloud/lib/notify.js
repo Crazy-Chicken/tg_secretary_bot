@@ -3,6 +3,8 @@ import { db } from 'sdk/db';
 import { eq } from 'sdk/db';
 import { users as usersTable } from '../schema.js';
 import { APP } from './config.js';
+import { getHistory } from './dialogs.js';
+import { formatHistory } from './prompts.js';
 import { updateUser } from './users.js';
 import { clip, errorText, esc, nowSec } from './util.js';
 
@@ -36,24 +38,66 @@ export async function notifyAdmins(text, keyboard) {
   return sent;
 }
 
-export async function notifyEscalation({ user, settings, chat, text, reason, fromName }) {
+export async function notifyEscalation({
+  user,
+  settings,
+  chat,
+  text,
+  reason,
+  fromName,
+  draft = '',
+  topic = '',
+  urgency = '',
+  summary = '',
+}) {
   if (!settings?.escalationEnabled) return false;
+
+  const historyCount = Math.max(0, Number(settings.escalationHistoryCount ?? 5));
+  let history = '';
+  if (chat?.id && historyCount > 0) {
+    try {
+      const rows = await getHistory(chat.id, historyCount);
+      history = clip(formatHistory(rows), 1600);
+    } catch {
+      history = '';
+    }
+  }
+
+  const meta = [
+    topic ? `Тема: ${esc(topic)}` : '',
+    urgency ? `Срочность: ${esc(urgency)}` : '',
+  ].filter(Boolean).join(' · ');
+  const draftText =
+    settings.escalationIncludeDraft !== false && draft
+      ? `\n\n<b>AI предлагает:</b>\n${esc(clip(draft, 700))}`
+      : '';
+  const summaryText =
+    summary && summary !== reason
+      ? `\n<b>Резюме AI:</b> ${esc(clip(summary, 400))}`
+      : '';
+  const historyText = history
+    ? `\n\n<b>Последние сообщения:</b>\n${esc(history)}`
+    : '';
+
   const keyboard = [
     [
-      { text: '✍️ Ответить', callback_data: `adm:reply:${chat.id}` },
-      { text: '📝 Сводка', callback_data: `adm:sum:${chat.id}` },
+      { text: '🤖 Ответить AI', callback_data: `adm:ai:${chat.id}` },
+      { text: '✍️ Ответить лично', callback_data: `adm:reply:${chat.id}` },
     ],
-    [{ text: '🔕 Выключить AI в чате', callback_data: `adm:off:${chat.id}` }],
+    [
+      { text: '📝 Сводка', callback_data: `adm:sum:${chat.id}` },
+      { text: '🔕 Выключить AI', callback_data: `adm:off:${chat.id}` },
+    ],
   ];
   const body = `⚠️ <b>Нужен ответ</b>
 
 <b>Чат:</b> ${esc(chat.title || 'без названия')}${chat.username ? ` (@${esc(chat.username)})` : ''}
 <b>Собеседник:</b> ${esc(fromName || chat.title || '—')}
-
+${meta ? `${meta}\n` : ''}
 <b>Сообщение:</b>
 ${esc(clip(text || '—', 900))}
 
-<b>Причина:</b> ${esc(clip(reason || 'Нужно ваше решение', 400))}`;
+<b>Причина:</b> ${esc(clip(reason || 'Нужно ваше решение', 400))}${summaryText}${draftText}${historyText}`;
   return notifyUser(user, body, keyboard);
 }
 

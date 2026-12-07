@@ -418,7 +418,7 @@ export async function getHistory(chatId, limit = APP.maxContextMessages) {
   return rows.reverse();
 }
 
-export async function getUnansweredBatch(chatId, { afterId = 0 } = {}) {
+export async function getUnansweredBatch(chatId, { afterId = 0, includeEscalated = false } = {}) {
   const id = Number(chatId);
   if (!id) return [];
 
@@ -451,9 +451,12 @@ export async function getUnansweredBatch(chatId, { afterId = 0 } = {}) {
     .orderBy(desc(messages.id))
     .limit(20)
     .all();
-  return rows
-    .reverse()
-    .filter((m) => !['skip', 'escalate'].includes(String(m.aiAction || '')));
+  return rows.reverse().filter((m) => {
+    const action = String(m.aiAction || '');
+    if (action === 'skip') return false;
+    if (action === 'escalate' && !includeEscalated) return false;
+    return true;
+  });
 }
 
 export function batchText(batch) {

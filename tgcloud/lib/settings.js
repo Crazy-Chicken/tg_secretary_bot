@@ -84,6 +84,8 @@ function personalDefaults(global) {
     offHoursMode: global.offHoursMode || 'skip',
     awayText: global.awayText || 'Сейчас нерабочее время. Отвечу в рабочие часы.',
     escalationEnabled: Boolean(global.escalationEnabled ?? true),
+    escalationHistoryCount: Number(global.escalationHistoryCount ?? 5),
+    escalationIncludeDraft: Boolean(global.escalationIncludeDraft ?? true),
     notifyOnAiReply: Boolean(global.notifyOnAiReply ?? false),
     notifyOnError: Boolean(global.notifyOnError ?? true),
     autoDigestEnabled: Boolean(global.autoDigestEnabled ?? false),
