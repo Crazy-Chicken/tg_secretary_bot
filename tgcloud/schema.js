@@ -20,6 +20,7 @@ export const settings = table('settings', {
   replyReasoningEffort: text('reply_reasoning_effort').default(''),
   replyTemperature: real('reply_temperature').default(0.35),
   contextMessagePresets: text('context_message_presets').default('12,24,48,96'),
+  pauseMinuteOptions: text('pause_minute_options').default('0,30,60,120'),
   webSearchEnabled: boolean('web_search_enabled').default(false),
   webSearchDefaultEnabled: boolean('web_search_default_enabled').default(false),
   webSearchProvider: text('web_search_provider').default('tavily'),

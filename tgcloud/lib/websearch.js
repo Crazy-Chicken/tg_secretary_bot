@@ -6,7 +6,7 @@ const BRAVE_URL = 'https://api.search.brave.com/res/v1/web/search';
 const SERPER_URL = 'https://google.serper.dev/search';
 
 export function webSearchReady(settings) {
-  return Boolean(settings?.webSearchEnabled && settings?.webSearchApiKey);
+  return Boolean(settings?.webSearchEnabled);
 }
 
 function isCyrillic(text) {
@@ -27,6 +27,164 @@ function isNewsQuery(text) {
 
 function normalizeQuery(query) {
   return clip(String(query || '').replace(/\s+/g, ' ').trim(), 400);
+}
+
+function isWeatherQuery(text) {
+  return /(погод|температур|дожд|снег|ветер|weather|forecast)/i.test(String(text || ''));
+}
+
+function isCurrencyQuery(text) {
+  return /(курс\s+(доллар|евро|юан|валют|usd|eur|cny)|доллар|евро|юань|валют|usd|eur|cny|exchange rate)/i.test(
+    String(text || ''),
+  );
+}
+
+function weatherLocation(query) {
+  const text = String(query || '').replace(/\s+/g, ' ').trim();
+  const patterns = [
+    /(?:погода|погоду|weather)[^,.?!]*?\s+(?:в|во|in)\s+([^,.?!]+)/i,
+    /(?:погода|погоду|weather)\s+(?:в|во|in)\s+([^,.?!]+)/i,
+    /(?:в|во|in)\s+([^,.?!]+?)\s+(?:какая|какой|что)\s+(?:погода|погоду|weather)/i,
+    /(?:погода|погоду|weather)\s+([^,.?!]+)/i,
+  ];
+  for (const re of patterns) {
+    const match = text.match(re);
+    if (!match) continue;
+    const location = match[1]
+      .replace(/(^|\s)на\s+(завтра|сегодня|неделю)(?=\s|$)/gi, ' ')
+      .replace(/(сейчас|сегодня|завтра|щас|now|today|мне|лень|смотреть|скажи|пожалуйста|пж|плиз)/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/^[-\s]+|[-\s]+$/g, '')
+      .trim();
+    if (location) return clip(location, 100);
+  }
+  return '';
+}
+
+function weatherLabel(code) {
+  const c = Number(code);
+  if (c === 0) return 'ясно';
+  if ([1, 2].includes(c)) return 'малооблачно';
+  if (c === 3) return 'облачно';
+  if ([45, 48].includes(c)) return 'туман';
+  if ([51, 53, 55, 56, 57].includes(c)) return 'морось';
+  if ([61, 63, 65, 66, 67, 80, 81, 82].includes(c)) return 'дождь';
+  if ([71, 73, 75, 77, 85, 86].includes(c)) return 'снег';
+  if ([95, 96, 99].includes(c)) return 'гроза';
+  return 'осадки';
+}
+
+function roundTemp(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '—';
+  return `${n > 0 ? '+' : ''}${Math.round(n)}°C`;
+}
+
+async function weatherSearch(query) {
+  const location = weatherLocation(query);
+  if (!location) return null;
+  const tomorrow = /завтра|tomorrow/i.test(String(query || ''));
+  try {
+    const geoUrl =
+      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(location)}` +
+      `&count=1&language=${isCyrillic(location) ? 'ru' : 'en'}&format=json`;
+    const geoRes = await fetch(geoUrl);
+    const geo = await parseJson(geoRes);
+    if (!geoRes.ok) return null;
+    const place = geo.data?.results?.[0];
+    if (!place) return null;
+
+    const forecastUrl =
+      `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(place.latitude)}` +
+      `&longitude=${encodeURIComponent(place.longitude)}` +
+      `&current=${encodeURIComponent('temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m')}` +
+      `&daily=${encodeURIComponent('temperature_2m_max,temperature_2m_min,precipitation_probability_max')}` +
+      `&timezone=auto&forecast_days=${tomorrow ? 2 : 1}`;
+    const res = await fetch(forecastUrl);
+    const parsed = await parseJson(res);
+    if (!res.ok) return null;
+    const data = parsed.data || {};
+    const current = data.current || {};
+    const daily = data.daily || {};
+    const placeName = [place.name, place.admin1].filter(Boolean).join(', ');
+    const dayIndex = tomorrow ? 1 : 0;
+    const answer = tomorrow
+      ? `Завтра в ${placeName}: от ${roundTemp(daily.temperature_2m_min?.[dayIndex])} до ${roundTemp(daily.temperature_2m_max?.[dayIndex])}, вероятность осадков ${Math.round(Number(daily.precipitation_probability_max?.[dayIndex]) || 0)}%.`
+      : [
+          `Сейчас в ${placeName}: ${roundTemp(current.temperature_2m)}, ощущается ${roundTemp(current.apparent_temperature)}, ${weatherLabel(current.weather_code)}, ветер ${Math.round(Number(current.wind_speed_10m) || 0)} км/ч.`,
+          `Сегодня: от ${roundTemp(daily.temperature_2m_min?.[0])} до ${roundTemp(daily.temperature_2m_max?.[0])}, вероятность осадков ${Math.round(Number(daily.precipitation_probability_max?.[0]) || 0)}%.`,
+        ].join(' ');
+    return {
+      ok: true,
+      answer,
+      results: [
+        {
+          title: `Погода: ${placeName}`,
+          url: 'https://open-meteo.com/',
+          content: answer,
+          published: current.time ? String(current.time).replace('T', ' ') : '',
+        },
+      ],
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function currencySearch(query) {
+  try {
+    const res = await fetch('https://www.cbr-xml-daily.ru/daily_json.js');
+    const parsed = await parseJson(res);
+    if (!res.ok || !parsed.data?.Valute) return null;
+    const valute = parsed.data.Valute;
+    const text = String(query || '').toLowerCase();
+    const codes = [];
+    if (/доллар|usd/.test(text)) codes.push('USD');
+    if (/евро|eur/.test(text)) codes.push('EUR');
+    if (/юан|cny/.test(text)) codes.push('CNY');
+    if (!codes.length) codes.push('USD', 'EUR', 'CNY');
+
+    const lines = codes
+      .filter((code) => valute[code])
+      .map((code) => {
+        const v = valute[code];
+        const prev = Number(v.Previous);
+        const value = Number(v.Value);
+        const delta = Number.isFinite(prev) && Number.isFinite(value) ? value - prev : 0;
+        const arrow = delta > 0 ? '↑' : delta < 0 ? '↓' : '→';
+        return `${v.Name}: ${value.toFixed(4)} ₽ (${arrow} ${Math.abs(delta).toFixed(4)})`;
+      });
+    if (!lines.length) return null;
+    const date = parsed.data.Date
+      ? new Date(parsed.data.Date).toLocaleDateString('ru-RU')
+      : '';
+    return {
+      ok: true,
+      answer: `Курс ЦБ РФ${date ? ` на ${date}` : ''}: ${lines.join('; ')}.`,
+      results: [
+        {
+          title: 'Курсы валют ЦБ РФ',
+          url: 'https://www.cbr-xml-daily.ru/',
+          content: lines.join('; '),
+          published: date,
+        },
+      ],
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function specialSearch(query) {
+  if (isWeatherQuery(query)) {
+    const weather = await weatherSearch(query);
+    if (weather) return weather;
+  }
+  if (isCurrencyQuery(query)) {
+    const currency = await currencySearch(query);
+    if (currency) return currency;
+  }
+  return null;
 }
 
 async function parseJson(res) {
@@ -112,16 +270,11 @@ async function tavilySearch(settings, q, { fallback = false } = {}) {
 }
 
 async function braveSearch(settings, q) {
-  const url = new URL(BRAVE_URL);
-  url.searchParams.set('q', q);
-  url.searchParams.set('count', '8');
-  if (isCyrillic(q)) {
-    url.searchParams.set('country', 'RU');
-    url.searchParams.set('search_lang', 'ru');
-  }
-  if (isLiveQuery(q) || isNewsQuery(q)) url.searchParams.set('freshness', 'pw');
+  const params = [`q=${encodeURIComponent(q)}`, 'count=8'];
+  if (isCyrillic(q)) params.push('country=RU', 'search_lang=ru');
+  if (isLiveQuery(q) || isNewsQuery(q)) params.push('freshness=pw');
 
-  const res = await fetch(url.toString(), {
+  const res = await fetch(`${BRAVE_URL}?${params.join('&')}`, {
     headers: {
       Accept: 'application/json',
       'X-Subscription-Token': settings.webSearchApiKey,
@@ -185,6 +338,12 @@ export async function searchWeb(settings, query, { maxResults = 8 } = {}) {
   if (!webSearchReady(settings)) return { ok: false, reason: 'disabled' };
   const q = normalizeQuery(query);
   if (!q) return { ok: false, reason: 'empty' };
+
+  // Weather and CBR currency rates have dedicated free APIs and do not need a
+  // search provider key.
+  const special = await specialSearch(q);
+  if (special) return special;
+  if (!settings.webSearchApiKey) return { ok: false, reason: 'no_key' };
 
   const provider = String(settings.webSearchProvider || 'tavily').toLowerCase();
   let result;

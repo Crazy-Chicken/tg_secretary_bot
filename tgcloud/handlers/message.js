@@ -237,6 +237,34 @@ async function handleState({
       return;
     }
 
+    case 'await_pause_presets': {
+      if (!admin) {
+        await clearAdminState(userId);
+        await sendHint(adminChatId, '⚠️ Недостаточно прав.');
+        return;
+      }
+      const values = String(text || '')
+        .split(/[,\s]+/)
+        .map((v) => Number(v))
+        .filter((n) => Number.isInteger(n) && n >= 0 && n <= 1440);
+      const unique = [...new Set(values)].sort((a, b) => a - b);
+      if (unique.length < 2 || unique.length > 8) {
+        await sendHint(adminChatId, '⚠️ Нужно от 2 до 8 чисел от 0 до 1440. Пример: 0,30,60,120');
+        return;
+      }
+      const global = await getGlobalSettings();
+      const current = Number(global.pauseMinutes ?? 60);
+      const defaultPause = unique.includes(current) ? current : unique[0];
+      await updateGlobalSettings({
+        pauseMinuteOptions: unique.join(','),
+        pauseMinutes: defaultPause,
+      });
+      await clearAdminState(userId);
+      await sendHint(adminChatId, `✅ Пресеты паузы сохранены: ${unique.map((m) => (m ? `${m} мин` : 'выкл')).join(', ')}`);
+      await F.sendAdminPauseScreen({ adminChatId, user });
+      return;
+    }
+
     case 'await_websearch_key': {
       if (!admin) {
         await clearAdminState(userId);

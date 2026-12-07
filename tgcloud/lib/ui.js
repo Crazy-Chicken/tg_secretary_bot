@@ -181,6 +181,7 @@ OpenCode: ${global.opencodeApiKey ? '✅ ключ сохранён' : '❌ кл�
 Глобальный AI: <b>${global.aiEnabled ? 'включён' : 'выключен'}</b>
 Догон пауз: <b>${global.autoRetryExpired ? 'включён' : 'выключен'}</b>
 Пресеты контекста: <b>${esc(global.contextMessagePresets || '12,24,48,96')}</b>
+Пресеты паузы: <b>${esc(global.pauseMinuteOptions || '0,30,60,120')}</b>
 AI по умолчанию: <b>${reasoningLabel(global.replyReasoningEffort)} / ${Number(global.replyTemperature ?? 0.35).toFixed(2)}</b>
 Веб-поиск: <b>${global.webSearchEnabled ? 'включён' : 'выключен'}</b> · ${webProviderLabel(global.webSearchProvider)} · ${global.webSearchApiKey ? 'ключ задан' : 'ключа нет'}
 
@@ -188,8 +189,8 @@ AI по умолчанию: <b>${reasoningLabel(global.replyReasoningEffort)} / 
     keyboard: [
       [btn('👥 Пользователи', 'users:0'), btn('🌐 Общие лимиты', 'adminlimits:menu')],
       [btn('⚙️ OpenCode', 'oc:menu'), btn('🧠 Пресеты контекста', 'adminctx:menu')],
-      [btn('🎛 AI по умолчанию', 'adminai:menu'), btn('🌐 Веб-поиск', 'adminweb:menu')],
-      [btn('▶️ Догнать паузы', 'admin:cron')],
+      [btn('⏸ Пресеты паузы', 'adminpause:menu'), btn('🎛 AI по умолчанию', 'adminai:menu')],
+      [btn('🌐 Веб-поиск', 'adminweb:menu'), btn('▶️ Догнать паузы', 'admin:cron')],
       [btn('⬅️ К разделам', 'admin:home')],
     ],
   };
@@ -207,6 +208,23 @@ export function adminContextScreen({ global, presets }) {
 <i>Пользователь сам выбирает, сколько последних сообщений чата получает AI. Больше контекста — точнее ответы, но выше расход токенов. Администратор задаёт только набор доступных пресетов и значение по умолчанию.</i>`,
     keyboard: [
       [btn('✏️ Изменить пресеты', 'adminctx:presets')],
+      back('admin:global', '⬅️ К общим настройкам'),
+    ],
+  };
+}
+
+export function adminPauseScreen({ global, presets }) {
+  const list = presets || [0, 30, 60, 120];
+  const current = Number(global.pauseMinutes ?? 60);
+  return {
+    text: `<b>⏸ Пресеты паузы</b>
+
+Доступные варианты: <b>${list.map((m) => (m ? `${m} мин` : 'выкл')).join(', ')}</b>
+По умолчанию для новых пользователей: <b>${current ? `${current} мин` : 'выключена'}</b>
+
+<i>Пауза срабатывает после ручного ответа владельца. Пользователь выбирает вариант в «Мои настройки → Уведомления и пауза». Администратор задаёт набор вариантов.</i>`,
+    keyboard: [
+      [btn('✏️ Изменить пресеты', 'adminpause:presets')],
       back('admin:global', '⬅️ К общим настройкам'),
     ],
   };
@@ -642,7 +660,10 @@ ${error ? `⚠️ ${esc(clip(error, 300))}\n\n` : ''}<i>Модели, котор
   return { text, keyboard: rows };
 }
 
-export function notificationsScreen(s) {
+export function notificationsScreen(s, pausePresets = []) {
+  const options = (pausePresets.length ? pausePresets : [0, 30, 60, 120])
+    .map((m) => (m ? `${m} мин` : 'выкл'))
+    .join(', ');
   return {
     text: `<b>🔔 Уведомления и пауза</b>
 
@@ -652,6 +673,7 @@ export function notificationsScreen(s) {
 Автосводка при заходе раз в 24 часа: <b>${s.autoDigestEnabled ? 'включена' : 'выключена'}</b>
 
 Пауза после вашего ответа: <b>${s.pauseMinutes ? `${s.pauseMinutes} мин` : 'выключена'}</b>
+Доступные варианты: ${esc(options)}
 
 <i>Когда вы отвечаете в чате вручную, AI замолкает на это время. После окончания паузы зависшее сообщение обработает внешний cron (GitHub Actions) или кнопка «Ответить на непрочитанное». Эскалации приходят, когда AI не уверен, вопрос требует владельца или клиент прислал вложение без текста.</i>`,
     keyboard: [

@@ -59,7 +59,12 @@ function lastOf(list) {
 function webQuery(batch) {
   const texts = (batch || [])
     .filter((m) => !isMediaOnly(m) && !isNoReplyMessage(m))
-    .map((m) => String(m.text || '').trim())
+    .map((m) =>
+      String(m.text || '')
+        .replace(/(слыш|слушай|скажи|пожалуйста|плиз|пж|мне лень|лень|смотреть)/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim(),
+    )
     .filter(Boolean)
     .filter((t) => !/^(привет|здравствуйте|хай|добрый день|добрый вечер|hello|hi)[!,. ]*$/i.test(t))
     .slice(-3);

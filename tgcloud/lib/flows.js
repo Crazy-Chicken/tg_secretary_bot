@@ -6,6 +6,7 @@ import {
   effectiveSettings,
   getGlobalSettings,
   getUserSettings,
+  pauseMinutePresets,
 } from './settings.js';
 import { getUsage, listModels } from './opencode.js';
 import { askAboutDialogs, runConnectionTest, summarize } from './ai.js';
@@ -136,6 +137,27 @@ export async function sendUserAiParamsScreen({ adminChatId, messageId, edit = fa
     chatId: adminChatId,
     messageId,
     screen: ui.userAiParamsScreen({ s, personal }),
+    edit,
+  });
+}
+
+export async function sendAdminPauseScreen({ adminChatId, messageId, edit = false, user }) {
+  if (!isAdmin(user)) {
+    return showScreen({
+      chatId: adminChatId,
+      messageId,
+      screen: {
+        text: '⚠️ Недостаточно прав.',
+        keyboard: [[{ text: '🏠 Меню', callback_data: 'admin:home' }]],
+      },
+      edit,
+    });
+  }
+  const global = await getGlobalSettings();
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.adminPauseScreen({ global, presets: pauseMinutePresets(global) }),
     edit,
   });
 }
@@ -348,11 +370,14 @@ export async function sendModelsScreen({ adminChatId, messageId, page = 0, edit 
 }
 
 export async function sendNotificationsScreen({ adminChatId, messageId, edit = false, user }) {
-  const s = await getUserSettings(user.id);
+  const [s, global] = await Promise.all([
+    getUserSettings(user.id),
+    getGlobalSettings(),
+  ]);
   return showScreen({
     chatId: adminChatId,
     messageId,
-    screen: ui.notificationsScreen(s),
+    screen: ui.notificationsScreen(s, pauseMinutePresets(global)),
     edit,
   });
 }

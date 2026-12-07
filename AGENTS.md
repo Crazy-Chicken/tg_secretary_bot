@@ -70,7 +70,7 @@ Key lib modules:
 | `lib/prompts.js` | Reply/summary/ask prompts. |
 | `lib/ai.js` | Reply generation, summaries, Q&A, connection test. |
 | `lib/reply-runner.js` | One AI reply for a batch of unanswered incoming messages, with budgets, escalation, sending and web context. |
-| `lib/websearch.js` | Web search (Tavily/Brave/Serper) and formatting of search context for replies. |
+| `lib/websearch.js` | Web search (Tavily/Brave/Serper), Open-Meteo weather, CBR currency, and formatting of search context. |
 | `lib/retry.js` | Retry unanswered incoming after unpausing or via "Ответить на непрочитанное" (uses the same batch runner). |
 | `lib/catchup.js` | Catch-up of expired pauses. Runs through the admin-only `/cron` command from the external cron, or the manual admin button in an emergency; never on every user action. |
 | `lib/messaging.js` | Send on behalf of the business account and persist the message. |
@@ -110,9 +110,11 @@ Business-specific rules that bite:
   `effectiveSettings` combines the master switch, the user choice/default, and
   the key. When ready, `reply-runner` calls the selected provider and adds
   formatted results to the reply prompt; a search failure must not block the
-  reply. Telegram Business does not support `setMessageReaction` with
-  `business_connection_id`, so do not add a reaction setting expecting it to
-  work in business chats.
+  reply. Weather queries are answered by Open-Meteo geocoding/forecast, and
+  currency queries by the CBR daily JSON API, before the provider search; they
+  do not need a provider key. Telegram Business does not support
+  `setMessageReaction` with `business_connection_id`, so do not add a reaction
+  setting expecting it to work in business chats.
 - Inline callback buttons do not work inside business chats; the admin panel is
   in the bot's own private chat.
 - There is no cron on Serverless. The optional "auto digest" runs on `/start`
@@ -131,8 +133,8 @@ Business-specific rules that bite:
   no users yet, the first user becomes admin to avoid a lockout. New users get
   the `limited` role.
 - `settings` is global (OpenCode key/model/base, default limits, cron, context
-  presets, default reply reasoning/temperature, web-search master switch,
-  provider and key, and the default user search setting). Personal
+  and pause presets, default reply reasoning/temperature, web-search master
+  switch, provider and key, and the default user search setting). Personal
   style/schedule/notifications/retention, chosen context depth, AI-parameter
   overrides and the nullable web-search preference live in `user_settings`. Use
   `getGlobalSettings` for admin/OpenCode and `getUserSettings` /

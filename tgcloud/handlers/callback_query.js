@@ -13,6 +13,7 @@ import {
   contextPresets,
   getGlobalSettings,
   getUserSettings,
+  pauseMinutePresets,
   updateGlobalSettings,
   updateUserSettings,
 } from '../lib/settings.js';
@@ -155,6 +156,20 @@ async function route({ data, adminChatId, messageId, userId, user }) {
       return;
     }
     await F.sendAdminContextScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
+  if (root === 'adminpause' && admin) {
+    if (parts[1] === 'presets') {
+      await setAdminState(userId, 'await_pause_presets', {});
+      await promptText(
+        adminChatId,
+        '<b>⏸ Пресеты паузы</b>\n\nОтправьте варианты в минутах через запятую: <code>0,30,60,120</code>. От 2 до 8 чисел, каждое от 0 до 1440. 0 — выключено.\n\n/cancel — отмена.',
+        'adminpause:menu',
+      );
+      return;
+    }
+    await F.sendAdminPauseScreen({ adminChatId, messageId, edit, user });
     return;
   }
 
@@ -531,7 +546,8 @@ async function route({ data, adminChatId, messageId, userId, user }) {
       return;
     }
     if (action === 'pause') {
-      const values = [0, 30, 60, 120];
+      const g = await getGlobalSettings();
+      const values = pauseMinutePresets(g);
       const index = values.indexOf(Number(s.pauseMinutes));
       const next = values[(index + 1) % values.length];
       await updateUserSettings(user.id, { pauseMinutes: next });

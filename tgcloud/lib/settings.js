@@ -45,11 +45,25 @@ export function contextPresets(global) {
   return unique.length ? unique.slice(0, 8) : APP.contextMessageOptions;
 }
 
+export function pauseMinutePresets(global) {
+  const raw = String(global?.pauseMinuteOptions || '');
+  const values = raw
+    .split(/[,\s]+/)
+    .map((v) => Number(v))
+    .filter((n) => Number.isInteger(n) && n >= 0 && n <= 1440);
+  const unique = [...new Set(values)].sort((a, b) => a - b);
+  return unique.length ? unique.slice(0, 8) : [0, 30, 60, 120];
+}
+
 function personalDefaults(global) {
   const presets = contextPresets(global);
   const fallbackContext = presets.includes(Number(global.maxContextMessages))
     ? Number(global.maxContextMessages)
     : presets[0];
+  const pausePresets = pauseMinutePresets(global);
+  const fallbackPause = pausePresets.includes(Number(global.pauseMinutes))
+    ? Number(global.pauseMinutes)
+    : pausePresets[0];
   return {
     aiEnabled: true,
     tone: global.tone || 'friendly',
@@ -60,7 +74,7 @@ function personalDefaults(global) {
     signature: global.signature || '',
     instructions: global.instructions || '',
     knowledge: global.knowledge || '',
-    pauseMinutes: Number(global.pauseMinutes ?? 60),
+    pauseMinutes: fallbackPause,
     typingIndicator: Boolean(global.typingIndicator ?? true),
     workHoursEnabled: Boolean(global.workHoursEnabled ?? false),
     workStart: global.workStart || '09:00',
