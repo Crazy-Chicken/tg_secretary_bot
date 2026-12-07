@@ -25,6 +25,7 @@ export const settings = table('settings', {
   webSearchEnabled: boolean('web_search_enabled').default(false),
   webSearchDefaultEnabled: boolean('web_search_default_enabled').default(false),
   webSearchSpecialSources: boolean('web_search_special_sources').default(true),
+  webSearchMcpEnabled: boolean('web_search_mcp_enabled').default(true),
   webSearchProvider: text('web_search_provider').default('tavily'),
   webSearchApiKey: text('web_search_api_key').default(''),
 

@@ -31,7 +31,7 @@ function isMediaOnly(message) {
 }
 
 function isNoReplyMessage(message) {
-  const raw = String(message?.text || '').trim();
+  const raw = String(message?.text || '').trim().replace(/^\[voice\]\s*/i, '');
   if (!raw || raw.length > 80) return false;
   if (/[?]/.test(raw)) return false;
   if (/(но|вопрос|подскаж|уточн|помог|сколько|как|что|где|когда|почему|зачем|можно|нужно|дай|сделай|расскаж|привет)/i.test(raw)) {
@@ -64,6 +64,7 @@ function webQuery(batch) {
     .filter((m) => !isMediaOnly(m) && !isNoReplyMessage(m))
     .map((m) =>
       String(m.text || '')
+        .replace(/^\[voice\]\s*/i, '')
         .replace(/(слыш|слушай|скажи|пожалуйста|плиз|пж|мне лень|лень|смотреть)/gi, ' ')
         .replace(/\s+/g, ' ')
         .trim(),
@@ -159,6 +160,18 @@ export async function runUnansweredBatch({
     }
   }
 
+  // A voice note can turn out to be a simple closing after transcription.
+  if (batch.every(isNoReplyMessage)) {
+    for (const message of batch) {
+      await updateIncomingClassification(message.id, {
+        aiAction: 'skip',
+        aiSummary: 'Сообщение не требует ответа',
+      });
+    }
+    await updateChat(chat.id, { unreadCount: 0 });
+    return { ok: false, reason: 'skipped', incoming: last, user };
+  }
+
   if (!batch.some((m) => String(m.text || '').trim() && !isMediaOnly(m))) {
     const label = MEDIA_LABELS[last.mediaType] || 'вложение';
     await updateIncomingClassification(last.id, {
@@ -217,6 +230,7 @@ export async function runUnansweredBatch({
           id: last.id,
           direction: 'in',
           text: combined,
+          mediaType: last.mediaType || '',
           fromName: last.fromName,
           createdAt: last.createdAt,
         },

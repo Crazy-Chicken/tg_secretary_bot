@@ -352,9 +352,13 @@ export async function searchWeb(settings, query, { maxResults = 8 } = {}) {
   }
 
   // Built-in keyless MCP search (Exa / Parallel / You.com), then the
-  // configured Tavily/Brave/Serper provider as a fallback.
-  const mcpResult = await mcpWebSearch(q);
-  if (mcpResult) return mcpResult;
+  // configured Tavily/Brave/Serper provider as a fallback. The admin can turn
+  // the built-in MCP search off independently of the weather/currency toggle.
+  const useMcpSearch = settings.webSearchMcpEnabled !== false;
+  if (useMcpSearch) {
+    const mcpResult = await mcpWebSearch(q);
+    if (mcpResult) return mcpResult;
+  }
   if (!settings.webSearchApiKey) return { ok: false, reason: 'no_key' };
 
   const provider = String(settings.webSearchProvider || 'tavily').toLowerCase();

@@ -409,6 +409,10 @@ export function adminWebSearchScreen({ global }) {
     global.webSearchSpecialSources === undefined
       ? true
       : Boolean(global.webSearchSpecialSources);
+  const useMcpSearch =
+    global.webSearchMcpEnabled === undefined
+      ? true
+      : Boolean(global.webSearchMcpEnabled);
   const providerButtons = Object.entries(WEB_PROVIDERS).map(([id, label]) =>
     btn(`${check(provider === id)}${label}`, `adminweb:provider:${id}`),
   );
@@ -420,7 +424,7 @@ export function adminWebSearchScreen({ global }) {
 Ключ: ${keyLabel}
 По умолчанию у пользователей: <b>${defaultUser ? 'включён' : 'выключен'}</b>
 Погода/курсы: <b>${separateLive ? 'отдельные API' : 'через выбранный поиск'}</b>
-Встроенный MCP-поиск: <b>Exa → Parallel → You.com</b>
+Встроенный MCP-поиск: <b>${useMcpSearch ? 'Exa → Parallel → You.com' : 'выключен'}</b>
 
 <i>Мастер-выключатель запрещает поиск всем. Встроенные MCP-поисковики работают без ключа и используются раньше выбранного провайдера; провайдер — резервный вариант. Провайдер и ключ задаёт админ; ключ должен соответствовать выбранному провайдеру. Пользователь может включить или выключить поиск у себя. «По умолчанию» применяется к пользователям, которые ещё не сделали свой выбор. Для погоды и курсов можно использовать отдельные бесплатные API (Open-Meteo и ЦБ РФ) либо пускать всё через выбранный провайдер.</i>`,
     keyboard: [
@@ -428,6 +432,7 @@ export function adminWebSearchScreen({ global }) {
       providerButtons.slice(0, 2),
       providerButtons.slice(2),
       [btn(`Погода/курсы: ${separateLive ? 'отдельные API' : 'через поиск'}`, 'adminweb:special')],
+      [btn(`Встроенный MCP-поиск: ${useMcpSearch ? 'вкл' : 'выкл'}`, 'adminweb:mcp')],
       [btn(`По умолчанию у пользователей: ${defaultUser ? 'вкл' : 'выкл'}`, 'adminweb:default')],
       [btn(key ? '🔑 Изменить ключ' : '🔑 Добавить ключ', 'adminweb:key'), btn('🧪 Проверить', 'adminweb:test')],
       ...(key ? [[btn('🗑 Удалить ключ', 'adminweb:delete')]] : []),

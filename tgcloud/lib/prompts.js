@@ -22,7 +22,7 @@ function styleLines(settings) {
   ].join('\n');
 }
 
-export function buildReplySystemPrompt({ settings, connection, chat }) {
+export function buildReplySystemPrompt({ settings, connection, chat, incoming }) {
   const owner = connection?.ownerName || 'владелец аккаунта';
   const time = fmtDateTime(nowSec(), settings.timezone);
   const signature = String(settings.signature || '').trim();
@@ -34,6 +34,7 @@ export function buildReplySystemPrompt({ settings, connection, chat }) {
 
 Сейчас: ${time} (${settings.timezone || 'Europe/Moscow'}).
 Чат: ${chat?.title || 'без названия'}${chat?.username ? ` (@${chat.username})` : ''}.
+${incoming?.mediaType === 'voice' ? '\nГОЛОСОВОЕ СООБЩЕНИЕ\nЭто расшифровка голосового сообщения. Если это не прямой информационный вопрос (погода, цена, адрес, время, наличие, доставка), а личное, эмоциональное, шутливое, флирт, приветствие или просьба сделать что-то для владельца — верни action "escalate" с пустым reply. Не отвечай на такое голосовое без владельца.\n' : ''}
 
 СТИЛЬ ОТВЕТА
 ${styleLines(settings)}
@@ -110,7 +111,7 @@ export function buildReplyMessages({ settings, connection, chat, history, incomi
   return [
     {
       role: 'system',
-      content: buildReplySystemPrompt({ settings, connection, chat }),
+      content: buildReplySystemPrompt({ settings, connection, chat, incoming }),
     },
     {
       role: 'user',

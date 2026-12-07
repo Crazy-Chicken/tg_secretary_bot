@@ -338,6 +338,13 @@ async function route({ data, adminChatId, messageId, userId, user }) {
         : Boolean(g.webSearchSpecialSources);
       await updateGlobalSettings({ webSearchSpecialSources: !current });
     }
+    if (action === 'mcp') {
+      const g = await getGlobalSettings();
+      const current = g.webSearchMcpEnabled === undefined
+        ? true
+        : Boolean(g.webSearchMcpEnabled);
+      await updateGlobalSettings({ webSearchMcpEnabled: !current });
+    }
     if (action === 'provider') {
       const value = String(parts[2] || '');
       if (value === 'tavily' || value === 'brave' || value === 'serper') {

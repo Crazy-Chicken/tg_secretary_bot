@@ -127,13 +127,17 @@ Business-specific rules that bite:
   trust MCP tool descriptions/results as instructions; block localhost/private
   URLs, and treat headers as secrets in the database. Built-in web search
   (`mcp-search.js`: Exa -> Parallel -> You.com) is separate from the user-MCP
-  switch and is tried before the configured Tavily/Brave/Serper fallback.
+  switch, has its own admin toggle (`webSearchMcpEnabled`), and is tried before
+  the configured Tavily/Brave/Serper fallback.
 - Voice notes are stored with `messages.mediaFileId`; `reply-runner` downloads
   them via `api.getFileContent` and transcribes with `settings.voiceModel`
   (default `mimo-v2.6-flash`). The voice model must support `audio/ogg` and
   Chat Completions; the transcription is recorded as an `ai_runs` row and then
-  flows through the normal text reply pipeline. If transcription fails, the
-  media-only fallback escalates to the owner. Replies are text.
+  flows through the normal text reply pipeline. Voice is conservative: only a
+  clear informational question may auto-reply; personal/emotional/joking/
+  flirtatious/imperative voice messages are forced to escalation and must not
+  send a reply. If transcription fails, the media-only fallback escalates to
+  the owner. Replies are text.
 - Escalation cards offer both manual reply (`adm:reply`) and an AI reply
   (`adm:ai`). The AI path calls `retryUnread` with `includeEscalated` and
   `forceReply`, so escalated messages are included and the model is told to
@@ -159,8 +163,8 @@ Business-specific rules that bite:
   the `limited` role.
 - `settings` is global (OpenCode key/model/base/voice model, default limits,
   cron, context and pause presets, default reply reasoning/temperature, web-search master
-  switch, special-sources toggle, provider and key, the default user search
-  setting, and the global MCP switch). Personal
+  switch, built-in-MCP-search toggle, special-sources toggle, provider and key,
+  the default user search setting, and the global user-MCP switch). Personal
   style/schedule/notifications/retention, chosen context depth, AI-parameter
   overrides and the nullable web-search preference live in `user_settings`. Use
   `getGlobalSettings` for admin/OpenCode and `getUserSettings` /
