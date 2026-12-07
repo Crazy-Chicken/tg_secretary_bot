@@ -77,7 +77,7 @@ function personalDefaults(global) {
     retentionDays: Number(global.retentionDays ?? 90),
     maxContextMessages: fallbackContext,
     maxAiRepliesPerChatPerDay: Number(global.maxAiRepliesPerChatPerDay ?? 60),
-    webSearchEnabled: false,
+    webSearchEnabled: null,
     lastCleanupAt: 0,
   };
 }
@@ -135,7 +135,11 @@ export async function effectiveSettings(userId) {
       personal.replyReasoningEffort ?? global.replyReasoningEffort ?? '',
     replyTemperature:
       personal.replyTemperature ?? global.replyTemperature ?? 0.35,
-    webSearchEnabled: Boolean(personal.webSearchEnabled),
+    webSearchEnabled: Boolean(
+      global.webSearchEnabled &&
+        (personal.webSearchEnabled ?? global.webSearchDefaultEnabled),
+    ),
+    webSearchProvider: global.webSearchProvider || 'tavily',
     webSearchApiKey: global.webSearchApiKey || '',
     aiEnabled: Boolean(global.aiEnabled && personal.aiEnabled),
     globalAiEnabled: Boolean(global.aiEnabled),

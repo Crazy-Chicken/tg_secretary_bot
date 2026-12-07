@@ -70,7 +70,7 @@ Key lib modules:
 | `lib/prompts.js` | Reply/summary/ask prompts. |
 | `lib/ai.js` | Reply generation, summaries, Q&A, connection test. |
 | `lib/reply-runner.js` | One AI reply for a batch of unanswered incoming messages, with budgets, escalation, sending and web context. |
-| `lib/websearch.js` | Tavily web search and formatting of search context for replies. |
+| `lib/websearch.js` | Web search (Tavily/Brave/Serper) and formatting of search context for replies. |
 | `lib/retry.js` | Retry unanswered incoming after unpausing or via "Ответить на непрочитанное" (uses the same batch runner). |
 | `lib/catchup.js` | Catch-up of expired pauses. Runs through the admin-only `/cron` command from the external cron, or the manual admin button in an emergency; never on every user action. |
 | `lib/messaging.js` | Send on behalf of the business account and persist the message. |
@@ -102,12 +102,17 @@ Business-specific rules that bite:
   skipped before the AI call; if the model returns `skip`, clear unread and do
   not send anything. The reply prompt must tell the model to answer all
   messages at once and to skip messages that need no reply.
-- Web search has a global Tavily key (`settings.webSearchApiKey`) and a
-  per-user switch (`user_settings.webSearchEnabled`). When both are present,
-  `reply-runner` calls Tavily and adds formatted results to the reply prompt; a
-  search failure must not block the reply. Telegram Business does not support
-  `setMessageReaction` with `business_connection_id`, so do not add a reaction
-  setting expecting it to work in business chats.
+- Web search has a global master switch (`settings.webSearchEnabled`), provider
+  (`webSearchProvider`: tavily/brave/serper), provider key
+  (`webSearchApiKey`), and a default for users
+  (`webSearchDefaultEnabled`). `user_settings.webSearchEnabled` is nullable:
+  null inherits the default, true/false is an explicit user choice.
+  `effectiveSettings` combines the master switch, the user choice/default, and
+  the key. When ready, `reply-runner` calls the selected provider and adds
+  formatted results to the reply prompt; a search failure must not block the
+  reply. Telegram Business does not support `setMessageReaction` with
+  `business_connection_id`, so do not add a reaction setting expecting it to
+  work in business chats.
 - Inline callback buttons do not work inside business chats; the admin panel is
   in the bot's own private chat.
 - There is no cron on Serverless. The optional "auto digest" runs on `/start`
@@ -126,16 +131,19 @@ Business-specific rules that bite:
   no users yet, the first user becomes admin to avoid a lockout. New users get
   the `limited` role.
 - `settings` is global (OpenCode key/model/base, default limits, cron, context
-  presets, default reply reasoning/temperature, Tavily API key). Personal
+  presets, default reply reasoning/temperature, web-search master switch,
+  provider and key, and the default user search setting). Personal
   style/schedule/notifications/retention, chosen context depth, AI-parameter
-  overrides and the web-search toggle live in `user_settings`. Use
+  overrides and the nullable web-search preference live in `user_settings`. Use
   `getGlobalSettings` for admin/OpenCode and `getUserSettings` /
   `effectiveSettings` for personal screens and business replies.
   `effectiveSettings` uses personal context/reasoning/temperature when set,
-  otherwise the admin default. The admin controls presets in
-  **🛠 Общие настройки → 🧠 Пресеты контекста** (`adminctx:*`), defaults in
-  **🛠 Общие настройки → 🎛 AI по умолчанию** (`adminai:*`), and the Tavily key
-  in **🛠 Общие настройки → 🌐 Веб-поиск** (`adminweb:*`). Users choose context
+  otherwise the admin default; for web search it combines the master switch,
+  `personal.webSearchEnabled ?? global.webSearchDefaultEnabled`, and the key.
+  The admin controls presets in **🛠 Общие настройки → 🧠 Пресеты контекста**
+  (`adminctx:*`), defaults in **🛠 Общие настройки → 🎛 AI по умолчанию**
+  (`adminai:*`), and web-search settings in
+  **🛠 Общие настройки → 🌐 Веб-поиск** (`adminweb:*`). Users choose context
   (`ctx:*`), AI overrides (`uaip:*`) and web search (`web:toggle`).
 - Data isolation is by `app_user_id` on `connections`, `chats`, `messages`,
   `ai_runs`, and `summaries`. Ordinary users may only access rows matching their

@@ -243,9 +243,10 @@ async function handleState({
         await sendHint(adminChatId, '⚠️ Недостаточно прав.');
         return;
       }
+      const provider = String(data.provider || 'tavily');
       const key = String(text || '').trim();
       if (key.length < 10) {
-        await sendHint(adminChatId, '⚠️ Ключ выглядит слишком коротким. Отправьте ключ Tavily ещё раз или /cancel.');
+        await sendHint(adminChatId, `⚠️ Ключ выглядит слишком коротким. Отправьте ключ ${esc(provider)} ещё раз или /cancel.`);
         return;
       }
       try {
@@ -255,7 +256,7 @@ async function handleState({
       }
       await updateGlobalSettings({ webSearchApiKey: key });
       await clearAdminState(userId);
-      await sendHint(adminChatId, '✅ Ключ Tavily сохранён. Пользователи могут включать веб-поиск в своих настройках.');
+      await sendHint(adminChatId, `✅ Ключ ${esc(provider)} сохранён. Пользователи могут включать веб-поиск в своих настройках.`);
       await F.sendAdminWebSearchScreen({ adminChatId, user });
       return;
     }

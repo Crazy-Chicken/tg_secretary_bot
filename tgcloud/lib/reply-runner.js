@@ -18,7 +18,7 @@ import {
 } from './notify.js';
 import { checkUserBudget, limitReasonText } from './users.js';
 import { formatWebContext, searchWeb, webSearchReady } from './websearch.js';
-import { MEDIA_LABELS, nowSec } from './util.js';
+import { clip, MEDIA_LABELS, nowSec } from './util.js';
 
 const DAY = 24 * 60 * 60;
 
@@ -54,6 +54,16 @@ function isNoReplyMessage(message) {
 
 function lastOf(list) {
   return list[list.length - 1];
+}
+
+function webQuery(batch) {
+  const texts = (batch || [])
+    .filter((m) => !isMediaOnly(m) && !isNoReplyMessage(m))
+    .map((m) => String(m.text || '').trim())
+    .filter(Boolean)
+    .filter((t) => !/^(привет|здравствуйте|хай|добрый день|добрый вечер|hello|hi)[!,. ]*$/i.test(t))
+    .slice(-3);
+  return clip(texts.join(' '), 400);
 }
 
 /**
@@ -142,7 +152,7 @@ export async function runUnansweredBatch({
       let webContext = '';
       if (webSearchReady(settings)) {
         try {
-          webContext = formatWebContext(await searchWeb(settings, combined));
+          webContext = formatWebContext(await searchWeb(settings, webQuery(batch)));
         } catch (e) {
           // Search must never block the reply itself.
           console.warn('web search failed', e?.message || e);

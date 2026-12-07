@@ -33,6 +33,7 @@ import {
   setUserRole,
 } from '../lib/users.js';
 import { clip, errorText, esc, nowSec } from '../lib/util.js';
+import { searchWeb } from '../lib/websearch.js';
 
 async function answer(queryId, text = '', showAlert = false) {
   try {
@@ -214,14 +215,19 @@ async function route({ data, adminChatId, messageId, userId, user }) {
   }
 
   if (root === 'web' && parts[1] === 'toggle') {
-    const s = await getUserSettings(user.id);
-    const enabled = !s.webSearchEnabled;
+    const [s, g] = await Promise.all([
+      getUserSettings(user.id),
+      getGlobalSettings(),
+    ]);
+    const current = s.webSearchEnabled ?? g.webSearchDefaultEnabled;
+    const enabled = !current;
+    if (enabled && !g.webSearchEnabled) {
+      await sendHint(adminChatId, '⚠️ Веб-поиск отключён администратором для всех.');
+      return;
+    }
     await updateUserSettings(user.id, { webSearchEnabled: enabled });
-    if (enabled) {
-      const g = await getGlobalSettings();
-      if (!g.webSearchApiKey) {
-        await sendHint(adminChatId, '⚠️ Веб-поиск включён, но администратор ещё не задал ключ Tavily.');
-      }
+    if (enabled && !g.webSearchApiKey) {
+      await sendHint(adminChatId, '⚠️ Веб-поиск включён, но администратор ещё не задал ключ.');
     }
     await F.sendMainScreen({ adminChatId, messageId, edit, user });
     return;
@@ -229,14 +235,50 @@ async function route({ data, adminChatId, messageId, userId, user }) {
 
   if (root === 'adminweb' && admin) {
     const action = parts[1] || 'menu';
+    if (action === 'toggle') {
+      const g = await getGlobalSettings();
+      await updateGlobalSettings({ webSearchEnabled: !g.webSearchEnabled });
+    }
+    if (action === 'default') {
+      const g = await getGlobalSettings();
+      await updateGlobalSettings({ webSearchDefaultEnabled: !g.webSearchDefaultEnabled });
+    }
+    if (action === 'provider') {
+      const value = String(parts[2] || '');
+      if (value === 'tavily' || value === 'brave' || value === 'serper') {
+        await updateGlobalSettings({ webSearchProvider: value });
+      }
+    }
     if (action === 'delete') {
       await updateGlobalSettings({ webSearchApiKey: '' });
     }
+    if (action === 'test') {
+      const g = await getGlobalSettings();
+      if (!g.webSearchApiKey) {
+        await sendHint(adminChatId, '⚠️ Сначала задайте ключ провайдера.');
+        return;
+      }
+      try {
+        const result = await searchWeb(
+          { ...g, webSearchEnabled: true },
+          'последние новости',
+        );
+        const sample = result.answer || result.results?.[0]?.content || 'результатов нет';
+        await sendHint(
+          adminChatId,
+          `🧪 <b>Веб-поиск</b>\n\nПровайдер: <b>${esc(g.webSearchProvider || 'tavily')}</b>\nРезультатов: <b>${result.results?.length || 0}</b>\n\n${esc(clip(sample, 700))}`,
+        );
+      } catch (e) {
+        await sendHint(adminChatId, `⚠️ Поиск не сработал: ${esc(errorText(e))}`);
+      }
+    }
     if (action === 'key') {
-      await setAdminState(userId, 'await_websearch_key', {});
+      const g = await getGlobalSettings();
+      const provider = String(g.webSearchProvider || 'tavily');
+      await setAdminState(userId, 'await_websearch_key', { provider });
       await promptText(
         adminChatId,
-        `<b>🔑 API-ключ Tavily</b>\n\nОтправьте ключ одним сообщением. Он сохранится в базе бота, а сообщение с ключом я удалю.\n\nКлюч можно создать в <a href="https://tavily.com">Tavily</a> → API Keys.\n\n/cancel — отмена.`,
+        `<b>🔑 API-ключ ${esc(provider)}</b>\n\nОтправьте ключ одним сообщением. Он сохранится в базе бота, а сообщение с ключом я удалю.\n\nКлюч должен быть от выбранного провайдера: <b>${esc(provider)}</b>.\n\n/cancel — отмена.`,
         'adminweb:menu',
       );
       return;

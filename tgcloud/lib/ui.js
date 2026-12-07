@@ -47,6 +47,12 @@ const REASONING_LABELS = {
   max: 'максимальный',
 };
 const reasoningLabel = (value) => REASONING_LABELS[String(value || 'auto')] || String(value || 'авто');
+const WEB_PROVIDERS = {
+  tavily: 'Tavily',
+  brave: 'Brave Search',
+  serper: 'Serper (Google)',
+};
+const webProviderLabel = (value) => WEB_PROVIDERS[String(value || 'tavily')] || String(value || 'tavily');
 
 export function mainScreen({
   user,
@@ -176,7 +182,7 @@ OpenCode: ${global.opencodeApiKey ? '✅ ключ сохранён' : '❌ кл�
 Догон пауз: <b>${global.autoRetryExpired ? 'включён' : 'выключен'}</b>
 Пресеты контекста: <b>${esc(global.contextMessagePresets || '12,24,48,96')}</b>
 AI по умолчанию: <b>${reasoningLabel(global.replyReasoningEffort)} / ${Number(global.replyTemperature ?? 0.35).toFixed(2)}</b>
-Веб-поиск: <b>${global.webSearchApiKey ? 'ключ задан' : 'ключ не задан'}</b>
+Веб-поиск: <b>${global.webSearchEnabled ? 'включён' : 'выключен'}</b> · ${webProviderLabel(global.webSearchProvider)} · ${global.webSearchApiKey ? 'ключ задан' : 'ключа нет'}
 
 <i>Здесь только то, что влияет на всех пользователей.</i>`,
     keyboard: [
@@ -311,14 +317,27 @@ export function userAiParamsScreen({ s, personal }) {
 export function adminWebSearchScreen({ global }) {
   const key = String(global.webSearchApiKey || '');
   const keyLabel = key ? `✅ <code>${esc(key.slice(0, 6))}…${esc(key.slice(-4))}</code>` : '❌ не задан';
+  const provider = String(global.webSearchProvider || 'tavily');
+  const master = Boolean(global.webSearchEnabled);
+  const defaultUser = Boolean(global.webSearchDefaultEnabled);
+  const providerButtons = Object.entries(WEB_PROVIDERS).map(([id, label]) =>
+    btn(`${check(provider === id)}${label}`, `adminweb:provider:${id}`),
+  );
   return {
     text: `<b>🌐 Веб-поиск</b>
 
-Ключ Tavily: ${keyLabel}
+Мастер-выключатель: <b>${master ? 'включён' : 'выключен'}</b>
+Провайдер: <b>${esc(webProviderLabel(provider))}</b>
+Ключ: ${keyLabel}
+По умолчанию у пользователей: <b>${defaultUser ? 'включён' : 'выключен'}</b>
 
-<i>Администратор задаёт только ключ. Пользователи сами включают веб-поиск в своих настройках. Используется Tavily: ключ можно создать на <a href="https://tavily.com">tavily.com</a>. Если ключ не задан, поиск не работает ни у кого.</i>`,
+<i>Мастер-выключатель запрещает поиск всем. Провайдер и ключ задаёт админ; ключ должен соответствовать выбранному провайдеру. Пользователь может включить или выключить поиск у себя. «По умолчанию» применяется к пользователям, которые ещё не сделали свой выбор.</i>`,
     keyboard: [
-      [btn(key ? '🔑 Изменить ключ Tavily' : '🔑 Добавить ключ Tavily', 'adminweb:key')],
+      [btn(master ? '⏸ Выключить поиск' : '▶️ Включить поиск', 'adminweb:toggle')],
+      providerButtons.slice(0, 2),
+      providerButtons.slice(2),
+      [btn(`По умолчанию у пользователей: ${defaultUser ? 'вкл' : 'выкл'}`, 'adminweb:default')],
+      [btn(key ? '🔑 Изменить ключ' : '🔑 Добавить ключ', 'adminweb:key'), btn('🧪 Проверить', 'adminweb:test')],
       ...(key ? [[btn('🗑 Удалить ключ', 'adminweb:delete')]] : []),
       back('admin:global', '⬅️ К общим настройкам'),
     ],
