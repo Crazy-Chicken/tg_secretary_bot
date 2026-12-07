@@ -240,6 +240,8 @@ export async function listModels(settings) {
       const cost = m.cost?.text || {};
       const input = Number(cost.input?.price);
       const output = Number(cost.output?.price);
+      const modalities = Array.isArray(m.modalities?.input) ? m.modalities.input : [];
+      const apiKeys = m.api && typeof m.api === 'object' ? Object.keys(m.api) : [];
       return {
         id: String(m.id || ''),
         name: String(m.name || m.id || ''),
@@ -247,6 +249,8 @@ export async function listModels(settings) {
         input: Number.isFinite(input) ? input : null,
         output: Number.isFinite(output) ? output : null,
         context: Number(m.limit?.context || 0) || 0,
+        audio: modalities.some((type) => String(type).startsWith('audio/')),
+        chatCompletions: apiKeys.includes('chat-completions'),
         training: Boolean(m.go?.training),
         limitedRegions: Boolean(m.go?.limited_regions),
         monthlyUsage: m.go?.monthly_usage?.go ?? null,

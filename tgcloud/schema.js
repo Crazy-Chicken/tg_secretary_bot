@@ -17,6 +17,7 @@ export const settings = table('settings', {
   opencodeApiKey: text('opencode_api_key').default(''),
   opencodeBaseUrl: text('opencode_base_url').default('https://opencode.ai/inference/go'),
   opencodeModel: text('opencode_model').default('deepseek-v4.1-flash'),
+  voiceModel: text('voice_model').default('mimo-v2.6-flash'),
   replyReasoningEffort: text('reply_reasoning_effort').default(''),
   replyTemperature: real('reply_temperature').default(0.35),
   contextMessagePresets: text('context_message_presets').default('12,24,48,96'),
@@ -220,6 +221,7 @@ export const messages = table('messages', {
 
   text: text('text').default(''),
   mediaType: text('media_type').default(''),
+  mediaFileId: text('media_file_id').default(''),
   fromUserId: integer('from_user_id').default(0),
   fromName: text('from_name').default(''),
 

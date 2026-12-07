@@ -673,6 +673,7 @@ export function opencodeScreen({ s, usage, usageError }) {
 
 Ключ: ${hasKey ? `✅ <code>${esc(s.opencodeApiKey.slice(0, 6))}…${esc(s.opencodeApiKey.slice(-4))}</code>` : '❌ не задан'}
 Модель: <code>${esc(s.opencodeModel || '—')}</code>
+Модель для голосовых: <code>${esc(s.voiceModel || APP.defaultVoiceModel)}</code>
 Base URL: <code>${esc(s.opencodeBaseUrl || '—')}</code>
 ${usageLine ? `Лимиты: ${usageLine}` : ''}${usageError ? `\n\n⚠️ Не удалось получить лимиты: ${esc(clip(usageError, 240))}` : ''}${errorLine}
 
@@ -682,7 +683,8 @@ ${usageLine ? `Лимиты: ${usageLine}` : ''}${usageError ? `\n\n⚠️ Не 
     ? [
         [btn('🔑 Изменить ключ', 'oc:key'), btn('🤖 Выбрать модель', 'oc:models:0')],
         [btn('🧪 Проверить связь', 'oc:test'), btn('📈 Лимиты', 'oc:usage')],
-        [btn('🌐 Base URL', 'oc:base'), btn('🗑 Удалить ключ', 'oc:delete')],
+        [btn('🌐 Base URL', 'oc:base'), btn('🎙 Модель голоса', 'oc:voicemodels:0')],
+        [btn('🗑 Удалить ключ', 'oc:delete')],
         back('admin:global', '⬅️ К общим настройкам'),
       ]
     : [
@@ -694,41 +696,49 @@ ${usageLine ? `Лимиты: ${usageLine}` : ''}${usageError ? `\n\n⚠️ Не 
   return { text, keyboard };
 }
 
-export function modelsScreen({ models, page, current, recommended, error }) {
+export function modelsScreen({ models, page, current, recommended, error, mode = 'reply' }) {
   const pageSize = 7;
   const totalPages = Math.max(1, Math.ceil(models.length / pageSize));
   const safePage = Math.min(Math.max(0, page), totalPages - 1);
   const slice = models.slice(safePage * pageSize, safePage * pageSize + pageSize);
+  const prefix = mode === 'voice' ? 'oc:setvoice' : 'oc:set';
+  const navPrefix = mode === 'voice' ? 'oc:voicemodels' : 'oc:models';
   const rows = slice.map((m) => {
     const price =
       m.input === null || m.output === null
         ? 'цена н/д'
         : `$${formatPrice(m.input)}/$${formatPrice(m.output)}`;
-    const flags = `${m.training ? ' ⚠️' : ''}${m.limitedRegions ? ' 🌍' : ''}`;
+    const flags = `${m.audio ? ' 🎙' : ''}${m.training ? ' ⚠️' : ''}${m.limitedRegions ? ' 🌍' : ''}`;
     return [
       btn(
         `${m.id === current ? '✅ ' : m.id === recommended ? '⭐ ' : ''}${clip(m.name, 28)} · ${price}${flags}`,
-        `oc:set:${m.id}`,
+        `${prefix}:${m.id}`,
       ),
     ];
   });
 
   const nav = [];
   if (totalPages > 1) {
-    nav.push(btn('⬅️', safePage > 0 ? `oc:models:${safePage - 1}` : 'noop'));
+    nav.push(btn('⬅️', safePage > 0 ? `${navPrefix}:${safePage - 1}` : 'noop'));
     nav.push(btn(`${safePage + 1}/${totalPages}`, 'noop'));
-    nav.push(btn('➡️', safePage < totalPages - 1 ? `oc:models:${safePage + 1}` : 'noop'));
+    nav.push(btn('➡️', safePage < totalPages - 1 ? `${navPrefix}:${safePage + 1}` : 'noop'));
   }
   if (nav.length) rows.push(nav);
-  rows.push([btn('⭐ Рекомендуемая', 'oc:recommend'), btn('✍️ Ввести ID', 'oc:manual')]);
-  rows.push([btn('🔄 Обновить', `oc:models:${safePage}`), btn('⬅️ Назад', 'oc:menu')]);
+  if (mode !== 'voice') {
+    rows.push([btn('⭐ Рекомендуемая', 'oc:recommend'), btn('✍️ Ввести ID', 'oc:manual')]);
+  }
+  rows.push([btn('🔄 Обновить', `${navPrefix}:${safePage}`), btn('⬅️ Назад', 'oc:menu')]);
 
-  const text = `<b>🤖 Модель OpenCode</b>
+  const title = mode === 'voice' ? '🎙 Модель для голосовых' : '🤖 Модель OpenCode';
+  const hint =
+    mode === 'voice'
+      ? 'Показаны только модели с поддержкой аудиовхода. Голосовые Telegram — OGG/Opus.'
+      : 'дешёвая и удобная для секретаря. Цены указаны за 1M токенов (вход/выход).';
+  const text = `<b>${title}</b>
 
 Текущая: <code>${esc(current || '—')}</code>
-Рекомендуемая: <code>${esc(recommended)}</code> — дешёвая и удобная для секретаря. Цены указаны за 1M токенов (вход/выход). Модели отсортированы по цене входа.
-
-${error ? `⚠️ ${esc(clip(error, 300))}\n\n` : ''}<i>Модели, которые обучаются на ваших данных, скрыты. ⚠️ — модель может обучаться, 🌍 — ограничения по регионам. Выбирайте осторожно.</i>`;
+${mode === 'voice' ? `${hint}\n` : `Рекомендуемая: <code>${esc(recommended)}</code> — ${hint}\n`}
+${error ? `⚠️ ${esc(clip(error, 300))}\n\n` : ''}<i>Модели, которые обучаются на ваших данных, скрыты. 🎙 — поддерживает аудио, ⚠️ — может обучаться, 🌍 — ограничения по регионам.</i>`;
 
   return { text, keyboard: rows };
 }

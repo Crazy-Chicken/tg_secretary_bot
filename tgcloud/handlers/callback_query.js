@@ -881,6 +881,25 @@ async function route({ data, adminChatId, messageId, userId, user }) {
       });
       return;
     }
+    if (action === 'voicemodels' || action === 'voicerefresh') {
+      await F.sendModelsScreen({
+        adminChatId,
+        messageId,
+        page: Number(parts[2] || 0),
+        edit,
+        user,
+        mode: 'voice',
+      });
+      return;
+    }
+    if (action === 'setvoice') {
+      const id = parts.slice(2).join(':');
+      if (id && /^[A-Za-z0-9._:/-]{2,80}$/.test(id)) {
+        await updateGlobalSettings({ voiceModel: id, lastError: '', lastErrorAt: 0 });
+      }
+      await F.sendOpenCodeScreen({ adminChatId, messageId, edit, user });
+      return;
+    }
     if (action === 'set') {
       const id = parts.slice(2).join(':');
       if (id && /^[A-Za-z0-9._:/-]{2,80}$/.test(id)) {

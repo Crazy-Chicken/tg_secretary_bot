@@ -73,6 +73,7 @@ Key lib modules:
 | `lib/websearch.js` | Web search (Tavily/Brave/Serper), Open-Meteo weather, CBR currency, and formatting of search context. |
 | `lib/mcp.js` | User MCP servers (Streamable HTTP), JSON-RPC/SSE, tools/list, tools/call, sessions and tool cache. |
 | `lib/mcp-agent.js` | Tool-calling loop between OpenCode and MCP tools. |
+| `lib/voice.js` | Download Telegram voice notes and transcribe them with an audio-capable OpenCode model. |
 | `lib/retry.js` | Retry unanswered incoming after unpausing or via "Ответить на непрочитанное" (uses the same batch runner). |
 | `lib/catchup.js` | Catch-up of expired pauses. Runs through the admin-only `/cron` command from the external cron, or the manual admin button in an emergency; never on every user action. |
 | `lib/messaging.js` | Send on behalf of the business account and persist the message. |
@@ -124,6 +125,12 @@ Business-specific rules that bite:
   most 3 calls per round for 4 rounds, and returns tool results as data. Never
   trust MCP tool descriptions/results as instructions; block localhost/private
   URLs, and treat headers as secrets in the database.
+- Voice notes are stored with `messages.mediaFileId`; `reply-runner` downloads
+  them via `api.getFileContent` and transcribes with `settings.voiceModel`
+  (default `mimo-v2.6-flash`). The voice model must support `audio/ogg` and
+  Chat Completions; the transcription is recorded as an `ai_runs` row and then
+  flows through the normal text reply pipeline. If transcription fails, the
+  media-only fallback escalates to the owner. Replies are text.
 - Escalation cards offer both manual reply (`adm:reply`) and an AI reply
   (`adm:ai`). The AI path calls `retryUnread` with `includeEscalated` and
   `forceReply`, so escalated messages are included and the model is told to
@@ -147,8 +154,8 @@ Business-specific rules that bite:
   or `APP.adminTelegramId` in `lib/config.js`. If neither is set and there are
   no users yet, the first user becomes admin to avoid a lockout. New users get
   the `limited` role.
-- `settings` is global (OpenCode key/model/base, default limits, cron, context
-  and pause presets, default reply reasoning/temperature, web-search master
+- `settings` is global (OpenCode key/model/base/voice model, default limits,
+  cron, context and pause presets, default reply reasoning/temperature, web-search master
   switch, special-sources toggle, provider and key, the default user search
   setting, and the global MCP switch). Personal
   style/schedule/notifications/retention, chosen context depth, AI-parameter

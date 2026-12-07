@@ -146,6 +146,7 @@ export async function effectiveSettings(userId) {
     opencodeApiKey: global.opencodeApiKey,
     opencodeBaseUrl: global.opencodeBaseUrl,
     opencodeModel: global.opencodeModel,
+    voiceModel: global.voiceModel || APP.defaultVoiceModel,
     // Personal values override admin defaults. null means "use the default".
     replyReasoningEffort:
       personal.replyReasoningEffort ?? global.replyReasoningEffort ?? '',

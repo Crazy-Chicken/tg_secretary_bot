@@ -252,6 +252,21 @@ export const MEDIA_LABELS = {
   story: '[история]',
 };
 
+export function mediaFileId(message) {
+  if (!message) return '';
+  if (message.voice?.file_id) return message.voice.file_id;
+  if (message.audio?.file_id) return message.audio.file_id;
+  if (message.video_note?.file_id) return message.video_note.file_id;
+  if (message.video?.file_id) return message.video.file_id;
+  if (message.document?.file_id) return message.document.file_id;
+  if (message.animation?.file_id) return message.animation.file_id;
+  if (message.sticker?.file_id) return message.sticker.file_id;
+  if (Array.isArray(message.photo) && message.photo.length) {
+    return message.photo[message.photo.length - 1]?.file_id || '';
+  }
+  return '';
+}
+
 export function displayText(message) {
   return rawText(message) || MEDIA_LABELS[mediaType(message)] || '[сообщение]';
 }

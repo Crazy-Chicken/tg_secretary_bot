@@ -12,6 +12,7 @@ export const APP = {
   defaultBaseUrl: 'https://opencode.ai/inference/go',
   defaultModel: 'deepseek-v4.1-flash',
   recommendedModel: 'deepseek-v4.1-flash',
+  defaultVoiceModel: 'mimo-v2.6-flash',
 
   // Used if the /v1/models endpoint is unreachable.
   fallbackModels: [

@@ -8,8 +8,10 @@ import {
   getUnansweredBatch,
   updateChat,
   updateIncomingClassification,
+  updateMessageText,
 } from './dialogs.js';
 import { generateReply } from './ai.js';
+import { transcribeVoice } from './voice.js';
 import { getMcpToolset } from './mcp.js';
 import { sendBusinessText } from './messaging.js';
 import {
@@ -128,6 +130,33 @@ export async function runUnansweredBatch({
   if (!budget.ok) {
     await maybeLimitNotice(user, budget.reason, chat);
     return { ok: false, reason: 'limit', incoming: last, user };
+  }
+
+  // Voice notes are transcribed first; the rest of the pipeline then treats
+  // them as ordinary incoming text.
+  const voices = batch
+    .filter(
+      (m) =>
+        m.mediaType === 'voice' &&
+        m.mediaFileId &&
+        (!String(m.text || '').trim() || /^\s*\[.*\]\s*$/.test(String(m.text || ''))),
+    )
+    .slice(0, 3);
+  for (const voice of voices) {
+    try {
+      const transcript = await transcribeVoice({
+        settings,
+        message: voice,
+        appUserId: user.id,
+        chatId: chat.id,
+      });
+      if (transcript) {
+        voice.text = `[voice] ${transcript}`;
+        await updateMessageText(voice.id, voice.text);
+      }
+    } catch (e) {
+      console.warn('voice transcription failed', e?.message || e);
+    }
   }
 
   if (!batch.some((m) => String(m.text || '').trim() && !isMediaOnly(m))) {

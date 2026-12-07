@@ -235,6 +235,7 @@ export async function insertMessage({
   direction,
   text,
   media = '',
+  mediaFileId = '',
   fromUserId = 0,
   fromName = '',
   aiAction = '',
@@ -262,6 +263,7 @@ export async function insertMessage({
       direction,
       text: clip(text, 4000),
       mediaType: media || '',
+      mediaFileId: String(mediaFileId || ''),
       fromUserId: Number(fromUserId || 0),
       fromName: clip(fromName, 200),
       aiAction,
@@ -280,6 +282,16 @@ export async function insertMessage({
     .returning({ id: messages.id })
     .run();
   return rows?.[0]?.id || null;
+}
+
+export async function updateMessageText(messageId, text) {
+  const id = Number(messageId);
+  if (!id) return;
+  await db
+    .update(messages)
+    .set({ text: clip(text, 4000) })
+    .where(eq(messages.id, id))
+    .run();
 }
 
 export async function listExpiredPausedChats(limit = 3) {

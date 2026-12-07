@@ -365,7 +365,14 @@ export async function sendOpenCodeScreen({
   });
 }
 
-export async function sendModelsScreen({ adminChatId, messageId, page = 0, edit = false, user }) {
+export async function sendModelsScreen({
+  adminChatId,
+  messageId,
+  page = 0,
+  edit = false,
+  user,
+  mode = 'reply',
+}) {
   if (!isAdmin(user)) {
     return showScreen({
       chatId: adminChatId,
@@ -392,11 +399,27 @@ export async function sendModelsScreen({ adminChatId, messageId, page = 0, edit 
       limitedRegions: false,
       context: 0,
       monthlyUsage: null,
+      audio: ['mimo-v2.6-flash', 'mimo-v2.6-pro'].includes(m.id),
+      chatCompletions: ['mimo-v2.6-flash', 'mimo-v2.6-pro'].includes(m.id),
     }));
   }
 
-  const safeModels = models.filter((m) => !m.training);
+  let safeModels = models.filter((m) => !m.training);
   if (safeModels.length) models = safeModels;
+  if (mode === 'voice') {
+    models = models.filter((m) => m.audio && m.chatCompletions);
+    if (!models.length) {
+      models = [{
+        id: APP.defaultVoiceModel,
+        name: 'MiMo V2.6 Flash',
+        input: 0.15,
+        output: 0.6,
+        audio: true,
+        training: false,
+        limitedRegions: false,
+      }];
+    }
+  }
 
   models.sort(
     (a, b) =>
@@ -410,9 +433,10 @@ export async function sendModelsScreen({ adminChatId, messageId, page = 0, edit 
     screen: ui.modelsScreen({
       models,
       page: Number(page) || 0,
-      current: s.opencodeModel,
-      recommended: APP.recommendedModel,
+      current: mode === 'voice' ? s.voiceModel || APP.defaultVoiceModel : s.opencodeModel,
+      recommended: mode === 'voice' ? APP.defaultVoiceModel : APP.recommendedModel,
       error,
+      mode,
     }),
     edit,
   });
