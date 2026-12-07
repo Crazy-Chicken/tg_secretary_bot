@@ -121,7 +121,10 @@ export async function runUnansweredBatch({
     };
   }
 
-  const budget = await checkReplyBudget(settings, chat);
+  // The per-chat cap is a limit too: unlimited/admin roles must bypass it.
+  const budget = userBudget.unlimited
+    ? { ok: true }
+    : await checkReplyBudget(settings, chat);
   if (!budget.ok) {
     await maybeLimitNotice(user, budget.reason, chat);
     return { ok: false, reason: 'limit', incoming: last, user };
