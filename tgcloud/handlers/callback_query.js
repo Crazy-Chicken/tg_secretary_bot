@@ -258,6 +258,13 @@ async function route({ data, adminChatId, messageId, userId, user }) {
       const g = await getGlobalSettings();
       await updateGlobalSettings({ webSearchDefaultEnabled: !g.webSearchDefaultEnabled });
     }
+    if (action === 'special') {
+      const g = await getGlobalSettings();
+      const current = g.webSearchSpecialSources === undefined
+        ? true
+        : Boolean(g.webSearchSpecialSources);
+      await updateGlobalSettings({ webSearchSpecialSources: !current });
+    }
     if (action === 'provider') {
       const value = String(parts[2] || '');
       if (value === 'tavily' || value === 'brave' || value === 'serper') {

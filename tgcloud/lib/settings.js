@@ -153,6 +153,7 @@ export async function effectiveSettings(userId) {
       global.webSearchEnabled &&
         (personal.webSearchEnabled ?? global.webSearchDefaultEnabled),
     ),
+    webSearchSpecialSources: Boolean(global.webSearchSpecialSources ?? true),
     webSearchProvider: global.webSearchProvider || 'tavily',
     webSearchApiKey: global.webSearchApiKey || '',
     aiEnabled: Boolean(global.aiEnabled && personal.aiEnabled),

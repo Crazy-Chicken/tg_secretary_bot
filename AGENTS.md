@@ -110,11 +110,12 @@ Business-specific rules that bite:
   `effectiveSettings` combines the master switch, the user choice/default, and
   the key. When ready, `reply-runner` calls the selected provider and adds
   formatted results to the reply prompt; a search failure must not block the
-  reply. Weather queries are answered by Open-Meteo geocoding/forecast, and
-  currency queries by the CBR daily JSON API, before the provider search; they
-  do not need a provider key. Telegram Business does not support
-  `setMessageReaction` with `business_connection_id`, so do not add a reaction
-  setting expecting it to work in business chats.
+  reply. When `webSearchSpecialSources` is on, weather queries are answered by
+  Open-Meteo geocoding/forecast and currency queries by the CBR daily JSON API
+  before the provider search; they do not need a provider key. Turn it off to
+  route every query through the selected provider. Telegram Business does not
+  support `setMessageReaction` with `business_connection_id`, so do not add a
+  reaction setting expecting it to work in business chats.
 - Inline callback buttons do not work inside business chats; the admin panel is
   in the bot's own private chat.
 - There is no cron on Serverless. The optional "auto digest" runs on `/start`
@@ -134,7 +135,8 @@ Business-specific rules that bite:
   the `limited` role.
 - `settings` is global (OpenCode key/model/base, default limits, cron, context
   and pause presets, default reply reasoning/temperature, web-search master
-  switch, provider and key, and the default user search setting). Personal
+  switch, special-sources toggle, provider and key, and the default user search
+  setting). Personal
   style/schedule/notifications/retention, chosen context depth, AI-parameter
   overrides and the nullable web-search preference live in `user_settings`. Use
   `getGlobalSettings` for admin/OpenCode and `getUserSettings` /

@@ -338,6 +338,10 @@ export function adminWebSearchScreen({ global }) {
   const provider = String(global.webSearchProvider || 'tavily');
   const master = Boolean(global.webSearchEnabled);
   const defaultUser = Boolean(global.webSearchDefaultEnabled);
+  const separateLive =
+    global.webSearchSpecialSources === undefined
+      ? true
+      : Boolean(global.webSearchSpecialSources);
   const providerButtons = Object.entries(WEB_PROVIDERS).map(([id, label]) =>
     btn(`${check(provider === id)}${label}`, `adminweb:provider:${id}`),
   );
@@ -348,12 +352,14 @@ export function adminWebSearchScreen({ global }) {
 Провайдер: <b>${esc(webProviderLabel(provider))}</b>
 Ключ: ${keyLabel}
 По умолчанию у пользователей: <b>${defaultUser ? 'включён' : 'выключен'}</b>
+Погода/курсы: <b>${separateLive ? 'отдельные API' : 'через выбранный поиск'}</b>
 
-<i>Мастер-выключатель запрещает поиск всем. Провайдер и ключ задаёт админ; ключ должен соответствовать выбранному провайдеру. Пользователь может включить или выключить поиск у себя. «По умолчанию» применяется к пользователям, которые ещё не сделали свой выбор.</i>`,
+<i>Мастер-выключатель запрещает поиск всем. Провайдер и ключ задаёт админ; ключ должен соответствовать выбранному провайдеру. Пользователь может включить или выключить поиск у себя. «По умолчанию» применяется к пользователям, которые ещё не сделали свой выбор. Для погоды и курсов можно использовать отдельные бесплатные API (Open-Meteo и ЦБ РФ) либо пускать всё через выбранный провайдер.</i>`,
     keyboard: [
       [btn(master ? '⏸ Выключить поиск' : '▶️ Включить поиск', 'adminweb:toggle')],
       providerButtons.slice(0, 2),
       providerButtons.slice(2),
+      [btn(`Погода/курсы: ${separateLive ? 'отдельные API' : 'через поиск'}`, 'adminweb:special')],
       [btn(`По умолчанию у пользователей: ${defaultUser ? 'вкл' : 'выкл'}`, 'adminweb:default')],
       [btn(key ? '🔑 Изменить ключ' : '🔑 Добавить ключ', 'adminweb:key'), btn('🧪 Проверить', 'adminweb:test')],
       ...(key ? [[btn('🗑 Удалить ключ', 'adminweb:delete')]] : []),

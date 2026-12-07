@@ -339,10 +339,16 @@ export async function searchWeb(settings, query, { maxResults = 8 } = {}) {
   const q = normalizeQuery(query);
   if (!q) return { ok: false, reason: 'empty' };
 
-  // Weather and CBR currency rates have dedicated free APIs and do not need a
-  // search provider key.
-  const special = await specialSearch(q);
-  if (special) return special;
+  // Weather and CBR currency rates can use dedicated free APIs instead of the
+  // selected search provider. The admin controls this globally.
+  const useSpecial =
+    settings.webSearchSpecialSources === undefined
+      ? true
+      : Boolean(settings.webSearchSpecialSources);
+  if (useSpecial) {
+    const special = await specialSearch(q);
+    if (special) return special;
+  }
   if (!settings.webSearchApiKey) return { ok: false, reason: 'no_key' };
 
   const provider = String(settings.webSearchProvider || 'tavily').toLowerCase();
