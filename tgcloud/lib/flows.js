@@ -2,6 +2,7 @@ import { api } from 'sdk';
 import { APP, PERIODS } from './config.js';
 import * as D from './dialogs.js';
 import {
+  contextPresets,
   effectiveSettings,
   getGlobalSettings,
   getUserSettings,
@@ -108,7 +109,33 @@ export async function sendAdminContextScreen({ adminChatId, messageId, edit = fa
   return showScreen({
     chatId: adminChatId,
     messageId,
-    screen: ui.adminContextScreen({ global }),
+    screen: ui.adminContextScreen({ global, presets: contextPresets(global) }),
+    edit,
+  });
+}
+
+export async function sendContextScreen({ adminChatId, messageId, edit = false, user }) {
+  const [global, s] = await Promise.all([
+    getGlobalSettings(),
+    effectiveSettings(user.id),
+  ]);
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.contextScreen({ s, presets: contextPresets(global) }),
+    edit,
+  });
+}
+
+export async function sendUserAiParamsScreen({ adminChatId, messageId, edit = false, user }) {
+  const [personal, s] = await Promise.all([
+    getUserSettings(user.id),
+    effectiveSettings(user.id),
+  ]);
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.userAiParamsScreen({ s, personal }),
     edit,
   });
 }

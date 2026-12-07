@@ -19,6 +19,7 @@ export const settings = table('settings', {
   opencodeModel: text('opencode_model').default('deepseek-v4.1-flash'),
   replyReasoningEffort: text('reply_reasoning_effort').default(''),
   replyTemperature: real('reply_temperature').default(0.35),
+  contextMessagePresets: text('context_message_presets').default('12,24,48,96'),
   webSearchEnabled: boolean('web_search_enabled').default(false),
   webSearchApiKey: text('web_search_api_key').default(''),
 
@@ -133,6 +134,9 @@ export const userSettings = table('user_settings', {
   retentionDays: integer('retention_days').default(90),
   maxContextMessages: integer('max_context_messages').default(24),
   maxAiRepliesPerChatPerDay: integer('max_ai_replies_per_chat_per_day').default(60),
+  webSearchEnabled: boolean('web_search_enabled').default(false),
+  replyReasoningEffort: text('reply_reasoning_effort'),
+  replyTemperature: real('reply_temperature'),
   lastCleanupAt: integer('last_cleanup_at').default(0),
 
   createdAt: integer('created_at').default(sql`(unixepoch())`),

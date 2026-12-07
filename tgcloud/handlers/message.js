@@ -208,6 +208,35 @@ async function handleState({
       return;
     }
 
+    case 'await_context_presets': {
+      if (!admin) {
+        await clearAdminState(userId);
+        await sendHint(adminChatId, '⚠️ Недостаточно прав.');
+        return;
+      }
+      const values = String(text || '')
+        .split(/[,\s]+/)
+        .map((v) => Number(v))
+        .filter((n) => Number.isInteger(n) && n >= 1 && n <= 200);
+      const unique = [...new Set(values)].sort((a, b) => a - b);
+      if (unique.length < 2 || unique.length > 8) {
+        await sendHint(adminChatId, '⚠️ Нужно от 2 до 8 чисел от 1 до 200. Пример: 12,24,48,96');
+        return;
+      }
+      const global = await getGlobalSettings();
+      const defaultContext = unique.includes(Number(global.maxContextMessages))
+        ? Number(global.maxContextMessages)
+        : unique[0];
+      await updateGlobalSettings({
+        contextMessagePresets: unique.join(','),
+        maxContextMessages: defaultContext,
+      });
+      await clearAdminState(userId);
+      await sendHint(adminChatId, `✅ Пресеты сохранены: ${unique.join(', ')}`);
+      await F.sendAdminContextScreen({ adminChatId, user });
+      return;
+    }
+
     case 'await_websearch_key': {
       if (!admin) {
         await clearAdminState(userId);
@@ -224,9 +253,9 @@ async function handleState({
       } catch {
         // Deleting the secret message is best effort.
       }
-      await updateGlobalSettings({ webSearchApiKey: key, webSearchEnabled: true });
+      await updateGlobalSettings({ webSearchApiKey: key });
       await clearAdminState(userId);
-      await sendHint(adminChatId, '✅ Ключ Tavily сохранён, веб-поиск включён.');
+      await sendHint(adminChatId, '✅ Ключ Tavily сохранён. Пользователи могут включать веб-поиск в своих настройках.');
       await F.sendAdminWebSearchScreen({ adminChatId, user });
       return;
     }

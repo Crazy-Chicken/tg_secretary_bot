@@ -63,7 +63,7 @@ Key lib modules:
 
 | Module | Responsibility |
 |---|---|
-| `lib/settings.js` | Global settings (OpenCode, defaults, cron, context depth) and per-user settings. |
+| `lib/settings.js` | Global settings (OpenCode, limits, cron, context presets, AI defaults, Tavily key) and per-user settings. |
 | `lib/users.js` | Users, roles, blocks, per-user/default limits, usage and spend. |
 | `lib/dialogs.js` | Connections, chats, messages, stats, summaries, AI runs (all scoped by `appUserId`). |
 | `lib/opencode.js` | OpenCode chat/models/usage API, session header, base URL. |
@@ -102,12 +102,12 @@ Business-specific rules that bite:
   skipped before the AI call; if the model returns `skip`, clear unread and do
   not send anything. The reply prompt must tell the model to answer all
   messages at once and to skip messages that need no reply.
-- Web search is optional and global (`webSearchEnabled` + `webSearchApiKey` in
-  `settings`). When ready, `reply-runner` calls Tavily and adds formatted
-  results to the reply prompt; a search failure must not block the reply.
-  Telegram Business does not support `setMessageReaction` with
-  `business_connection_id`, so do not add a reaction setting expecting it to
-  work in business chats.
+- Web search has a global Tavily key (`settings.webSearchApiKey`) and a
+  per-user switch (`user_settings.webSearchEnabled`). When both are present,
+  `reply-runner` calls Tavily and adds formatted results to the reply prompt; a
+  search failure must not block the reply. Telegram Business does not support
+  `setMessageReaction` with `business_connection_id`, so do not add a reaction
+  setting expecting it to work in business chats.
 - Inline callback buttons do not work inside business chats; the admin panel is
   in the bot's own private chat.
 - There is no cron on Serverless. The optional "auto digest" runs on `/start`
@@ -125,17 +125,18 @@ Business-specific rules that bite:
   or `APP.adminTelegramId` in `lib/config.js`. If neither is set and there are
   no users yet, the first user becomes admin to avoid a lockout. New users get
   the `limited` role.
-- `settings` is global (OpenCode key/model/base, default limits, cron, dialog
-  context depth, reply reasoning/temperature, Tavily web search). Personal
-  style/schedule/notifications/retention live in `user_settings`. Use
+- `settings` is global (OpenCode key/model/base, default limits, cron, context
+  presets, default reply reasoning/temperature, Tavily API key). Personal
+  style/schedule/notifications/retention, chosen context depth, AI-parameter
+  overrides and the web-search toggle live in `user_settings`. Use
   `getGlobalSettings` for admin/OpenCode and `getUserSettings` /
   `effectiveSettings` for personal screens and business replies.
-  `maxContextMessages` is admin-wide: `effectiveSettings` lets the global value
-  win over the legacy per-user column. The admin controls context in
-  **🛠 Общие настройки → 🧠 Контекст диалога** (`adminctx:*` callbacks),
-  reasoning/temperature in **🛠 Общие настройки → 🎛 AI-параметры**
-  (`adminai:*` callbacks), and web search in **🛠 Общие настройки → 🌐 Веб-поиск**
-  (`adminweb:*` callbacks).
+  `effectiveSettings` uses personal context/reasoning/temperature when set,
+  otherwise the admin default. The admin controls presets in
+  **🛠 Общие настройки → 🧠 Пресеты контекста** (`adminctx:*`), defaults in
+  **🛠 Общие настройки → 🎛 AI по умолчанию** (`adminai:*`), and the Tavily key
+  in **🛠 Общие настройки → 🌐 Веб-поиск** (`adminweb:*`). Users choose context
+  (`ctx:*`), AI overrides (`uaip:*`) and web search (`web:toggle`).
 - Data isolation is by `app_user_id` on `connections`, `chats`, `messages`,
   `ai_runs`, and `summaries`. Ordinary users may only access rows matching their
   `users.id`; admins may inspect any user. Never add an unscoped list/stat query

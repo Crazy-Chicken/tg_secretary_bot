@@ -51,6 +51,7 @@ const reasoningLabel = (value) => REASONING_LABELS[String(value || 'auto')] || S
 export function mainScreen({
   user,
   s,
+  global,
   connections,
   chatsCount,
   waiting,
@@ -101,6 +102,8 @@ ${admin ? `Модель: <code>${esc(s.opencodeModel || '—')}</code>\nOpenCode
     [btn(s.aiEnabled ? '⏸ Выключить AI' : '▶️ Включить AI', 'ai:toggle'), btn('📊 Статистика', 'stats:24h')],
     [btn(`💬 Чаты${waiting ? ` (${waiting})` : ''}`, 'chats:0'), btn('📝 Сводка', 'sum:menu')],
     [btn('✍️ Стиль ответов', 'style:menu'), btn('🕐 Расписание', 'work:menu')],
+    [btn(`🧠 Контекст: ${num(s.maxContextMessages)}`, 'ctx:menu'), btn('🎛 AI-параметры', 'uaip:menu')],
+    [btn(`🌐 Веб-поиск: ${s.webSearchEnabled ? (global?.webSearchApiKey ? 'вкл' : 'вкл, нет ключа') : 'выкл'}`, 'web:toggle')],
     [btn('🔔 Уведомления', 'notif:menu'), btn('🗂 Данные', 'data:menu')],
     [btn('💳 Мои лимиты', 'limits:me'), btn('❓ Помощь', 'help')],
   ];
@@ -171,37 +174,56 @@ OpenCode: ${global.opencodeApiKey ? '✅ ключ сохранён' : '❌ кл�
 Модель: <code>${esc(global.opencodeModel || '—')}</code>
 Глобальный AI: <b>${global.aiEnabled ? 'включён' : 'выключен'}</b>
 Догон пауз: <b>${global.autoRetryExpired ? 'включён' : 'выключен'}</b>
-Контекст диалога: <b>${num(global.maxContextMessages || APP.maxContextMessages)}</b> сообщений
-Размышления: <b>${reasoningLabel(global.replyReasoningEffort)}</b> · температура: <b>${Number(global.replyTemperature ?? 0.35).toFixed(2)}</b>
-Веб-поиск: <b>${global.webSearchEnabled ? (global.webSearchApiKey ? 'включён' : 'включён без ключа') : 'выключен'}</b>
+Пресеты контекста: <b>${esc(global.contextMessagePresets || '12,24,48,96')}</b>
+AI по умолчанию: <b>${reasoningLabel(global.replyReasoningEffort)} / ${Number(global.replyTemperature ?? 0.35).toFixed(2)}</b>
+Веб-поиск: <b>${global.webSearchApiKey ? 'ключ задан' : 'ключ не задан'}</b>
 
 <i>Здесь только то, что влияет на всех пользователей.</i>`,
     keyboard: [
       [btn('👥 Пользователи', 'users:0'), btn('🌐 Общие лимиты', 'adminlimits:menu')],
-      [btn('⚙️ OpenCode', 'oc:menu'), btn('🧠 Контекст диалога', 'adminctx:menu')],
-      [btn('🎛 AI-параметры', 'adminai:menu'), btn('🌐 Веб-поиск', 'adminweb:menu')],
+      [btn('⚙️ OpenCode', 'oc:menu'), btn('🧠 Пресеты контекста', 'adminctx:menu')],
+      [btn('🎛 AI по умолчанию', 'adminai:menu'), btn('🌐 Веб-поиск', 'adminweb:menu')],
       [btn('▶️ Догнать паузы', 'admin:cron')],
       [btn('⬅️ К разделам', 'admin:home')],
     ],
   };
 }
 
-export function adminContextScreen({ global }) {
-  const current = Number(global.maxContextMessages || APP.maxContextMessages);
-  const options = APP.contextMessageOptions || [12, 24, 48, 96];
+export function adminContextScreen({ global, presets }) {
+  const list = presets || APP.contextMessageOptions || [12, 24, 48, 96];
+  const current = Number(global.maxContextMessages || list[0]);
+  return {
+    text: `<b>🧠 Пресеты контекста</b>
+
+Доступные варианты: <b>${list.join(', ')}</b>
+По умолчанию для новых пользователей: <b>${num(current)}</b>
+
+<i>Пользователь сам выбирает, сколько последних сообщений чата получает AI. Больше контекста — точнее ответы, но выше расход токенов. Администратор задаёт только набор доступных пресетов и значение по умолчанию.</i>`,
+    keyboard: [
+      [btn('✏️ Изменить пресеты', 'adminctx:presets')],
+      back('admin:global', '⬅️ К общим настройкам'),
+    ],
+  };
+}
+
+export function contextScreen({ s, presets }) {
+  const list = presets || APP.contextMessageOptions || [12, 24, 48, 96];
+  const current = Number(s.maxContextMessages || list[0]);
+  const rows = [];
+  for (let i = 0; i < list.length; i += 3) {
+    rows.push(
+      list
+        .slice(i, i + 3)
+        .map((value) => btn(`${check(current === value)}${value}`, `ctx:set:${value}`)),
+    );
+  }
   return {
     text: `<b>🧠 Контекст диалога</b>
 
-Сообщений в контексте: <b>${num(current)}</b>
+Сколько последних сообщений получает AI: <b>${num(current)}</b>
 
-AI получает последние <b>${num(current)}</b> сообщений чата перед генерацией ответа. Больше контекста — точнее ответы, но выше расход токенов.
-
-<i>Настройка общая для всех пользователей. Рекомендуется 24–48 сообщений.</i>`,
-    keyboard: [
-      options.slice(0, 2).map((value) => btn(`${check(current === value)}${value}`, `adminctx:set:${value}`)),
-      options.slice(2).map((value) => btn(`${check(current === value)}${value}`, `adminctx:set:${value}`)),
-      back('admin:global', '⬅️ К общим настройкам'),
-    ],
+<i>Больше контекста — точнее ответы, но выше расход токенов. Доступные варианты задаёт администратор.</i>`,
+    keyboard: [...rows, back('main')],
   };
 }
 
@@ -230,12 +252,12 @@ export function adminAiParamsScreen({ global }) {
   }
 
   return {
-    text: `<b>🎛 AI-параметры ответов</b>
+    text: `<b>🎛 AI-параметры по умолчанию</b>
 
 Уровень размышлений: <b>${reasoningLabel(effort)}</b>
 Температура: <b>${temperature.toFixed(2)}</b>
 
-<i>Размышления: «авто» не передаёт параметр, остальные значения задают глубину. Поддержка уровней зависит от модели; «авто» безопасно для любой. Температура: ниже — стабильнее, выше — креативнее. Применяется к ответам AI-секретаря; высокие значения увеличивают расход токенов.</i>`,
+<i>Это значения по умолчанию для всех пользователей. Пользователь может переопределить их в «Мои настройки → 🎛 AI-параметры». Размышления: «авто» не передаёт параметр, остальные значения задают глубину. Поддержка уровней зависит от модели. Температура: ниже — стабильнее, выше — креативнее. Высокие значения увеличивают расход токенов.</i>`,
     keyboard: [
       ...effortRows,
       ...temperatureRows,
@@ -244,19 +266,58 @@ export function adminAiParamsScreen({ global }) {
   };
 }
 
+export function userAiParamsScreen({ s, personal }) {
+  const effort = String(s.replyReasoningEffort || 'auto');
+  const temperature = Number(s.replyTemperature ?? 0.35);
+  const effortInherited = personal?.replyReasoningEffort == null;
+  const temperatureInherited = personal?.replyTemperature == null;
+  const effortOptions = APP.reasoningEffortOptions || ['auto', 'low', 'medium', 'high', 'max'];
+  const temperatureOptions = APP.replyTemperatureOptions || [0, 0.2, 0.35, 0.5, 0.7, 0.9];
+
+  const effortRows = [];
+  for (let i = 0; i < effortOptions.length; i += 2) {
+    effortRows.push(
+      effortOptions
+        .slice(i, i + 2)
+        .map((value) => btn(`${check(effort === value)}${reasoningLabel(value)}`, `uaip:effort:${value}`)),
+    );
+  }
+
+  const temperatureRows = [];
+  for (let i = 0; i < temperatureOptions.length; i += 3) {
+    temperatureRows.push(
+      temperatureOptions
+        .slice(i, i + 3)
+        .map((value) => btn(`${check(temperature === value)}${value.toFixed(2)}`, `uaip:temp:${value}`)),
+    );
+  }
+
+  return {
+    text: `<b>🎛 Мои AI-параметры</b>
+
+Уровень размышлений: <b>${reasoningLabel(effort)}</b> ${effortInherited ? '<i>(по умолчанию админа)</i>' : '<i>(своё)</i>'}
+Температура: <b>${temperature.toFixed(2)}</b> ${temperatureInherited ? '<i>(по умолчанию админа)</i>' : '<i>(своё)</i>'}
+
+<i>Значения администратора используются, пока вы не выберете свои. Высокие размышления и температура увеличивают расход токенов.</i>`,
+    keyboard: [
+      ...effortRows,
+      ...temperatureRows,
+      [btn('↩️ Как у админа', 'uaip:reset')],
+      back('main'),
+    ],
+  };
+}
+
 export function adminWebSearchScreen({ global }) {
-  const enabled = Boolean(global.webSearchEnabled);
   const key = String(global.webSearchApiKey || '');
   const keyLabel = key ? `✅ <code>${esc(key.slice(0, 6))}…${esc(key.slice(-4))}</code>` : '❌ не задан';
   return {
     text: `<b>🌐 Веб-поиск</b>
 
-Статус: <b>${enabled ? 'включён' : 'выключен'}</b>
 Ключ Tavily: ${keyLabel}
 
-<i>Если включено, перед ответом AI-секретарь ищет актуальную информацию в интернете и добавляет её в контекст. Используется Tavily: нужен API-ключ с <a href="https://tavily.com">tavily.com</a>. Поиск увеличивает время ответа и расход токенов. Если ключ не задан, поиск не выполняется.</i>`,
+<i>Администратор задаёт только ключ. Пользователи сами включают веб-поиск в своих настройках. Используется Tavily: ключ можно создать на <a href="https://tavily.com">tavily.com</a>. Если ключ не задан, поиск не работает ни у кого.</i>`,
     keyboard: [
-      [btn(enabled ? '⏸ Выключить поиск' : '▶️ Включить поиск', 'adminweb:toggle')],
       [btn(key ? '🔑 Изменить ключ Tavily' : '🔑 Добавить ключ Tavily', 'adminweb:key')],
       ...(key ? [[btn('🗑 Удалить ключ', 'adminweb:delete')]] : []),
       back('admin:global', '⬅️ К общим настройкам'),

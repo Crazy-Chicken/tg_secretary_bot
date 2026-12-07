@@ -35,7 +35,21 @@ export async function updateGlobalSettings(patch) {
 export const getSettings = getGlobalSettings;
 export const updateSettings = updateGlobalSettings;
 
+export function contextPresets(global) {
+  const raw = String(global?.contextMessagePresets || '');
+  const values = raw
+    .split(/[,\s]+/)
+    .map((v) => Number(v))
+    .filter((n) => Number.isInteger(n) && n >= 1 && n <= 200);
+  const unique = [...new Set(values)].sort((a, b) => a - b);
+  return unique.length ? unique.slice(0, 8) : APP.contextMessageOptions;
+}
+
 function personalDefaults(global) {
+  const presets = contextPresets(global);
+  const fallbackContext = presets.includes(Number(global.maxContextMessages))
+    ? Number(global.maxContextMessages)
+    : presets[0];
   return {
     aiEnabled: true,
     tone: global.tone || 'friendly',
@@ -61,8 +75,9 @@ function personalDefaults(global) {
     autoDigestEnabled: Boolean(global.autoDigestEnabled ?? false),
     lastDigestAt: 0,
     retentionDays: Number(global.retentionDays ?? 90),
-    maxContextMessages: Number(global.maxContextMessages ?? 24),
+    maxContextMessages: fallbackContext,
     maxAiRepliesPerChatPerDay: Number(global.maxAiRepliesPerChatPerDay ?? 60),
+    webSearchEnabled: false,
     lastCleanupAt: 0,
   };
 }
@@ -115,16 +130,17 @@ export async function effectiveSettings(userId) {
     opencodeApiKey: global.opencodeApiKey,
     opencodeBaseUrl: global.opencodeBaseUrl,
     opencodeModel: global.opencodeModel,
-    replyReasoningEffort: global.replyReasoningEffort || '',
-    replyTemperature: Number(global.replyTemperature ?? 0.35),
-    webSearchEnabled: Boolean(global.webSearchEnabled),
+    // Personal values override admin defaults. null means "use the default".
+    replyReasoningEffort:
+      personal.replyReasoningEffort ?? global.replyReasoningEffort ?? '',
+    replyTemperature:
+      personal.replyTemperature ?? global.replyTemperature ?? 0.35,
+    webSearchEnabled: Boolean(personal.webSearchEnabled),
     webSearchApiKey: global.webSearchApiKey || '',
     aiEnabled: Boolean(global.aiEnabled && personal.aiEnabled),
     globalAiEnabled: Boolean(global.aiEnabled),
-    // Context depth is an admin-wide setting. The per-user column is kept for
-    // backwards compatibility, but the global value wins.
     maxContextMessages: Number(
-      global.maxContextMessages ?? personal.maxContextMessages ?? APP.maxContextMessages,
+      personal.maxContextMessages ?? global.maxContextMessages ?? APP.maxContextMessages,
     ),
   };
 }

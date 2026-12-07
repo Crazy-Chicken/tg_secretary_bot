@@ -10,6 +10,7 @@ import {
   TONES,
 } from '../lib/config.js';
 import {
+  contextPresets,
   getGlobalSettings,
   getUserSettings,
   updateGlobalSettings,
@@ -143,11 +144,14 @@ async function route({ data, adminChatId, messageId, userId, user }) {
   }
 
   if (root === 'adminctx' && admin) {
-    if (parts[1] === 'set') {
-      const value = Number(parts[2]);
-      if ((APP.contextMessageOptions || []).includes(value)) {
-        await updateGlobalSettings({ maxContextMessages: value });
-      }
+    if (parts[1] === 'presets') {
+      await setAdminState(userId, 'await_context_presets', {});
+      await promptText(
+        adminChatId,
+        '<b>🧠 Пресеты контекста</b>\n\nОтправьте доступные значения через запятую: <code>12,24,48,96</code>. От 2 до 8 чисел, каждое от 1 до 200.\n\n/cancel — отмена.',
+        'adminctx:menu',
+      );
+      return;
     }
     await F.sendAdminContextScreen({ adminChatId, messageId, edit, user });
     return;
@@ -170,14 +174,63 @@ async function route({ data, adminChatId, messageId, userId, user }) {
     return;
   }
 
+  if (root === 'ctx') {
+    const action = parts[1] || 'menu';
+    if (action === 'set') {
+      const value = Number(parts[2]);
+      const global = await getGlobalSettings();
+      if (contextPresets(global).includes(value)) {
+        await updateUserSettings(user.id, { maxContextMessages: value });
+      }
+    }
+    await F.sendContextScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
+  if (root === 'uaip') {
+    const action = parts[1] || 'menu';
+    if (action === 'effort') {
+      const value = String(parts[2] || 'auto');
+      if ((APP.reasoningEffortOptions || []).includes(value)) {
+        await updateUserSettings(user.id, {
+          replyReasoningEffort: value === 'auto' ? '' : value,
+        });
+      }
+    }
+    if (action === 'temp') {
+      const value = Number(parts[2]);
+      if ((APP.replyTemperatureOptions || []).includes(value)) {
+        await updateUserSettings(user.id, { replyTemperature: value });
+      }
+    }
+    if (action === 'reset') {
+      await updateUserSettings(user.id, {
+        replyReasoningEffort: null,
+        replyTemperature: null,
+      });
+    }
+    await F.sendUserAiParamsScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
+  if (root === 'web' && parts[1] === 'toggle') {
+    const s = await getUserSettings(user.id);
+    const enabled = !s.webSearchEnabled;
+    await updateUserSettings(user.id, { webSearchEnabled: enabled });
+    if (enabled) {
+      const g = await getGlobalSettings();
+      if (!g.webSearchApiKey) {
+        await sendHint(adminChatId, '⚠️ Веб-поиск включён, но администратор ещё не задал ключ Tavily.');
+      }
+    }
+    await F.sendMainScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
   if (root === 'adminweb' && admin) {
     const action = parts[1] || 'menu';
-    if (action === 'toggle') {
-      const g = await getGlobalSettings();
-      await updateGlobalSettings({ webSearchEnabled: !g.webSearchEnabled });
-    }
     if (action === 'delete') {
-      await updateGlobalSettings({ webSearchApiKey: '', webSearchEnabled: false });
+      await updateGlobalSettings({ webSearchApiKey: '' });
     }
     if (action === 'key') {
       await setAdminState(userId, 'await_websearch_key', {});
