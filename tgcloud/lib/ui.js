@@ -235,6 +235,7 @@ export function assistantToolsScreen({ s, counts = {}, calendarSet = false, glob
 Напоминания: <b>${s.assistantRemindersEnabled ? 'включены' : 'выключены'}</b> · записей: <b>${num(counts.reminders || 0)}</b>
 Задачи: <b>${num(counts.tasks || 0)}</b> открытых
 Документы: чтение и создание <b>DOCX, XLSX, PDF, RTF, HTML, TXT</b>
+Журнал: <b>${num(counts.toolCalls || 0)}</b> вызовов
 Google Calendar: <b>${calendarSet ? 'подключён' : 'не подключён'}</b>
 Пользовательские MCP: <b>${global?.mcpEnabled ? 'доступны' : 'выключены администратором'}</b>
 
@@ -248,7 +249,7 @@ MCP в бизнес-чатах: <b>${s.businessMcpEnabled ? 'включён' : '
       [btn(`🧠 Память: ${s.assistantMemoryEnabled ? 'вкл' : 'выкл'}`, 'memory:menu'), btn(`⏰ Напоминания: ${s.assistantRemindersEnabled ? 'вкл' : 'выкл'}`, 'reminders:menu')],
       [btn(`☑️ Задачи`, 'tasks:menu'), btn('📅 Google Calendar', 'calendar:menu')],
       [btn(`MCP клиентам: ${s.businessMcpEnabled ? 'вкл' : 'выкл'}`, 'tools:bizmcp'), btn(`Память клиентам: ${s.businessMemoryEnabled ? 'вкл' : 'выкл'}`, 'tools:bizmemory')],
-      [btn('🧰 MCP и шаблоны', 'mcp:menu')],
+      [btn('🧰 MCP и шаблоны', 'mcp:menu'), btn('📜 Журнал инструментов', 'journal:menu')],
       back('main'),
     ],
   };
@@ -361,6 +362,92 @@ ${lines}
       [btn('➕ Добавить напоминание', 'reminders:add')],
       ...cancelRows,
       back('tools:menu'),
+    ],
+  };
+}
+
+export function toolJournalScreen({
+  rows = [],
+  page = 0,
+  totalPages = 1,
+  filter = 'all',
+  counts = {},
+  timezone = 'Europe/Moscow',
+}) {
+  const filterLabel = {
+    all: 'все',
+    errors: 'ошибки',
+    owner: 'ассистент',
+    business: 'клиенты',
+  }[filter] || filter;
+  const lines = rows.length
+    ? rows
+        .map((call) => {
+          const icon = call.ok ? '✅' : '⚠️';
+          const context = call.context === 'business' ? 'клиент' : 'ассистент';
+          const time = fmtDateTime(call.createdAt, timezone);
+          return `${icon} #${call.id} · ${time} · <i>${context}</i> · <code>${esc(call.toolName)}</code> · ${call.latencyMs} мс\n${esc(clip(call.argsSummary || '—', 220))}`;
+        })
+        .join('\n\n')
+    : '<i>Вызовов пока нет.</i>';
+  const nav = [];
+  if (totalPages > 1) {
+    nav.push(btn('⬅️', page > 0 ? `journal:page:${page - 1}:${filter}` : 'noop'));
+    nav.push(btn(`${page + 1}/${totalPages}`, 'noop'));
+    nav.push(
+      btn('➡️', page < totalPages - 1 ? `journal:page:${page + 1}:${filter}` : 'noop'),
+    );
+  }
+  return {
+    text: `<b>📜 Журнал инструментов</b>
+
+Показано: <b>${num(rows.length)}</b> · фильтр: <b>${esc(filterLabel)}</b>
+Всего: <b>${num(counts.all || 0)}</b> · ошибок: <b>${num(counts.errors || 0)}</b>
+Ассистент: <b>${num(counts.owner || 0)}</b> · клиенты: <b>${num(counts.business || 0)}</b>
+
+${lines}
+
+<i>Журнал хранит имя инструмента, время, длительность, статус и краткие аргументы. Полные тексты документов и секреты не сохраняются. Хранится до 1000 последних вызовов.</i>`,
+    keyboard: [
+      [
+        btn(`${check(filter === 'all')}Все`, 'journal:filter:all'),
+        btn(`${check(filter === 'errors')}Ошибки`, 'journal:filter:errors'),
+        btn(`${check(filter === 'owner')}Ассистент`, 'journal:filter:owner'),
+        btn(`${check(filter === 'business')}Клиенты`, 'journal:filter:business'),
+      ],
+      ...nav.map((row) => [row]),
+      [btn('🧹 Очистить журнал', 'journal:clear')],
+      back('tools:menu'),
+    ],
+  };
+}
+
+export function toolJournalEntry({ call, timezone = 'Europe/Moscow' }) {
+  if (!call) return { text: 'Запись не найдена.', keyboard: [back('journal:menu')] };
+  return {
+    text: `<b>📜 Вызов #${call.id}</b>
+
+Инструмент: <code>${esc(call.toolName)}</code>
+Контекст: <b>${call.context === 'business' ? 'ответ клиенту' : 'чат с ассистентом'}</b>
+Статус: <b>${call.ok ? 'успешно' : 'ошибка'}</b>
+Время: ${esc(fmtDateTime(call.createdAt, timezone))}
+Длительность: <b>${call.latencyMs} мс</b>
+${call.error ? `\n<b>Ошибка:</b> ${esc(clip(call.error, 500))}` : ''}
+
+<b>Аргументы</b>
+<pre>${esc(clip(call.argsSummary || '—', 1500))}</pre>
+
+<b>Результат</b>
+<pre>${esc(clip(call.resultPreview || '—', 1500))}</pre>`,
+    keyboard: [back('journal:menu')],
+  };
+}
+
+export function confirmClearJournal() {
+  return {
+    text: '<b>🧹 Очистить журнал?</b>\n\nБудут удалены все записи о вызовах инструментов. Это не влияет на чаты, память или настройки.',
+    keyboard: [
+      [btn('Да, очистить', 'journal:clear2'), btn('Отмена', 'journal:menu')],
     ],
   };
 }
@@ -1303,6 +1390,7 @@ export function dataScreen({ s, counts }) {
 Чатов: <b>${num(counts.chatsCount)}</b> · Сообщений: <b>${num(counts.messagesCount)}</b>
 Сохранённых сводок: <b>${num(counts.summariesCount)}</b>
 Память: <b>${num(counts.memories)}</b> · Напоминания: <b>${num(counts.reminders)}</b> · Задачи: <b>${num(counts.tasks)}</b>
+Вызовов инструментов: <b>${num(counts.toolCalls)}</b>
 AI-вызовов за 24 часа: <b>${num(counts.aiCalls24h)}</b>
 
 <i>Бот хранит только те сообщения, которые получил после подключения. Старые диалоги Telegram не отдаёт. Настройка хранения применяется автоматически.</i>`,
@@ -1344,6 +1432,7 @@ export function helpScreen({ admin = false, backTo = 'main' } = {}) {
 • Работать в режимах «Ассистент», «Секретарь» и «Наблюдатель», а также по своим категориям эскалации.
 • В приватном чате бота: искать по чатам и сообщениям, показывать непрочитанное и статистику, ставить паузы, вести память, задачи и напоминания, читать Google Calendar и вызывать MCP.
 • Помнить факты, создавать напоминания и задачи, читать Google Calendar.
+• Показывать журнал вызовов инструментов: что вызвано, когда, с каким результатом и сколько заняло.
 • Держать стиль, язык, длину и подпись.
 • Учитывать инструкции и базу знаний.
 • Замолкать, когда вы отвечаете вручную.

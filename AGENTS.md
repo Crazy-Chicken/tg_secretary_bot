@@ -72,7 +72,8 @@ Key lib modules:
 | `lib/reply-runner.js` | One AI reply for a batch of unanswered incoming messages, with budgets, escalation, sending and web context. |
 | `lib/websearch.js` | Web search (Tavily/Brave/Serper), Open-Meteo weather, CBR currency, and formatting of search context. |
 | `lib/mcp.js` | User MCP servers (Streamable HTTP), JSON-RPC/SSE, tools/list, tools/call, sessions and tool cache. |
-| `lib/mcp-agent.js` | Generic tool-calling loop between OpenCode, built-in Telegram tools and MCP tools. |
+| `lib/mcp-agent.js` | Generic tool-calling loop between OpenCode, built-in Telegram tools and MCP tools; records the tool journal. |
+| `lib/tool-log.js` | Tool-call audit journal: args summary, result preview, status, latency; redacts secrets/large text. |
 | `lib/mcp-search.js` | Built-in keyless web search through Exa, Parallel and You.com MCP servers. |
 | `lib/assistant-tools.js` | Built-in Telegram tools: chat/message search, unread digest, stats, pause/resume, memory, reminders, tasks, calendar. |
 | `lib/owner-assistant.js` | Owner-only AI chat in the bot's private chat, with history and the full owner toolset. |
@@ -131,6 +132,13 @@ Business-specific rules that bite:
   reminders; they must never touch another user's chats/messages. MCP tools are
   merged into the same loop when `settings.mcpEnabled` is true. The loop is
   bounded (5 rounds, 4 calls per round) and tool results are untrusted data.
+  Every executed tool call is written to `tool_calls` with `app_user_id`,
+  `chat_id`, `context` (`owner`/`business`), tool name, summarized args,
+  result preview, `ok`/`error` and latency. `tool-log.js` must redact
+  authorization/token/key/password/headers and large `content` fields, and
+  never store full document text. The journal UI is owner-scoped
+  (`journal:*`); prune to the last ~1000 rows per user. Logging failures must
+  never break the tool call itself.
 - **Owner/business separation:** owner-only tools (chat list/search, unread
   digest, stats, pause/resume, memory, reminders, tasks, calendar) must never
   be exposed in a business reply to a customer. `reply-runner` calls
@@ -256,8 +264,8 @@ Business-specific rules that bite:
   **🛠 Общие настройки → 🌐 Веб-поиск** (`adminweb:*`). Users choose context
   (`ctx:*`), AI overrides (`uaip:*`) and web search (`web:toggle`).
 - Data isolation is by `app_user_id` on `connections`, `chats`, `messages`,
-  `ai_runs`, `summaries`, `user_memories`, `reminders`, `tasks`, and
-  `assistant_messages`. Ordinary users may
+  `ai_runs`, `summaries`, `user_memories`, `reminders`, `tasks`,
+  `assistant_messages`, and `tool_calls`. Ordinary users may
   only access rows matching their `users.id`; admins may inspect any user.
   Never add an unscoped list/stat query for a user-facing screen. Built-in
   tools must resolve every chat/message by both id and `app_user_id`.

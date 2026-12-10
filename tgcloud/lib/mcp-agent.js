@@ -1,5 +1,6 @@
 import { chat } from './opencode.js';
 import { callMcpTool } from './mcp.js';
+import { recordToolCall } from './tool-log.js';
 import { clip } from './util.js';
 
 function addUsage(total, usage) {
@@ -27,6 +28,7 @@ export async function chatWithTools(settings, {
   messages,
   tools,
   toolByName,
+  audit = {},
   ...options
 }) {
   const conversation = Array.isArray(messages) ? messages.slice() : [];
@@ -58,18 +60,35 @@ export async function chatWithTools(settings, {
 
     for (const call of result.toolCalls.slice(0, 4)) {
       let output = '';
+      let args = {};
+      let ok = true;
+      let error = '';
+      const started = Date.now();
       const binding = toolByName?.[call.name];
       try {
-        let args = {};
         try {
           args = call.arguments ? JSON.parse(call.arguments) : {};
         } catch {
           throw new Error('Аргументы инструмента не являются валидным JSON.');
         }
+        if (!binding) throw new Error('Инструмент не найден.');
         output = await executeTool(binding, args);
       } catch (e) {
-        output = `Ошибка инструмента: ${String(e?.message || e)}`;
+        ok = false;
+        error = String(e?.message || e);
+        output = `Ошибка инструмента: ${error}`;
       }
+      await recordToolCall({
+        appUserId: audit.appUserId,
+        chatId: audit.chatId,
+        context: audit.context,
+        toolName: call.name,
+        args,
+        result: output,
+        ok,
+        error,
+        latencyMs: Date.now() - started,
+      });
       conversation.push({
         role: 'tool',
         tool_call_id: call.id,

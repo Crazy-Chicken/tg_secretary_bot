@@ -125,6 +125,7 @@ export async function runOwnerAssistant({ user, settings, global = null, text })
           messages,
           tools: toolset.tools,
           toolByName: toolset.byName,
+          audit: { appUserId: uid, chatId: 0, context: 'owner' },
           temperature: Number(settings.replyTemperature ?? 0.4),
           maxTokens: 1800,
           sessionId: sessionFor('owner-assistant', uid),

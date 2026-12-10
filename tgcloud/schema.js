@@ -376,6 +376,26 @@ export const tasks = table('tasks', {
   userStatusIdx: index('idx_tasks_user_status').on(t.appUserId, t.status),
 }));
 
+// Audit journal for built-in and MCP tool calls. Arguments/results are
+// intentionally summarized and clipped; secrets and large document bodies are
+// never stored.
+export const toolCalls = table('tool_calls', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  appUserId: integer('app_user_id').default(0),
+  chatId: integer('chat_id').default(0),
+  context: text('context').default('owner'), // owner | business
+  toolName: text('tool_name').notNull(),
+  argsSummary: text('args_summary').default(''),
+  resultPreview: text('result_preview').default(''),
+  ok: boolean('ok').default(true),
+  error: text('error').default(''),
+  latencyMs: integer('latency_ms').default(0),
+  createdAt: integer('created_at').default(sql`(unixepoch())`),
+}, (t) => ({
+  userTimeIdx: index('idx_tool_calls_user_time').on(t.appUserId, t.createdAt),
+  contextIdx: index('idx_tool_calls_context').on(t.context),
+}));
+
 // Reminders and follow-ups. The external /cron processes due rows.
 export const reminders = table('reminders', {
   id: integer('id').primaryKey({ autoIncrement: true }),

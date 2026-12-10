@@ -17,6 +17,11 @@ import { formatCalendarEvents, upcomingEvents } from './calendar.js';
 import { listMemories } from './memory.js';
 import { listReminders } from './reminders.js';
 import { listTasks } from './tasks.js';
+import {
+  countToolCalls,
+  getToolCall,
+  listToolCalls,
+} from './tool-log.js';
 import { MCP_TEMPLATES } from './mcp-presets.js';
 import { showScreen } from './screens.js';
 import * as ui from './ui.js';
@@ -203,6 +208,75 @@ export async function sendTasksScreen({ adminChatId, messageId, edit = false, us
     chatId: adminChatId,
     messageId,
     screen: ui.tasksScreen({ s, rows, timezone: s.timezone }),
+    edit,
+  });
+}
+
+export async function sendToolJournalScreen({
+  adminChatId,
+  messageId,
+  edit = false,
+  user,
+  page = 0,
+  filter = 'all',
+}) {
+  const safeFilter = ['all', 'errors', 'owner', 'business'].includes(filter)
+    ? filter
+    : 'all';
+  const pageSize = 8;
+  const [s, total, all, errors, owner, business, rows] = await Promise.all([
+    effectiveSettings(user.id),
+    countToolCalls(user.id, safeFilter),
+    countToolCalls(user.id, 'all'),
+    countToolCalls(user.id, 'errors'),
+    countToolCalls(user.id, 'owner'),
+    countToolCalls(user.id, 'business'),
+    listToolCalls(user.id, {
+      page: Math.max(0, Number(page) || 0),
+      pageSize,
+      filter: safeFilter,
+    }),
+  ]);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.toolJournalScreen({
+      rows,
+      page: Math.max(0, Math.min(totalPages - 1, Number(page) || 0)),
+      totalPages,
+      filter: safeFilter,
+      counts: { all, errors, owner, business },
+      timezone: s.timezone,
+    }),
+    edit,
+  });
+}
+
+export async function sendToolJournalEntry({
+  adminChatId,
+  messageId,
+  edit = false,
+  user,
+  callId,
+}) {
+  const [s, call] = await Promise.all([
+    effectiveSettings(user.id),
+    getToolCall(callId, user.id),
+  ]);
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.toolJournalEntry({ call, timezone: s.timezone }),
+    edit,
+  });
+}
+
+export async function sendConfirmClearJournal({ adminChatId, messageId, edit = false }) {
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.confirmClearJournal(),
     edit,
   });
 }

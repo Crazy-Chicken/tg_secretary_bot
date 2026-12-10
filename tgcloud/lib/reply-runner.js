@@ -368,6 +368,11 @@ export async function runUnansweredBatch({
         replyMode,
         tools: toolset.tools,
         toolByName: toolset.byName,
+        toolAudit: {
+          appUserId: user.id,
+          chatId: chat.id,
+          context: 'business',
+        },
       });
 
       const newer = await getUnansweredBatch(chat.id, {

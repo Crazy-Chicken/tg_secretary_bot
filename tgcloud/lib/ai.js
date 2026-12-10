@@ -53,6 +53,7 @@ export async function generateReply({
   replyMode = '',
   tools = [],
   toolByName = {},
+  toolAudit = {},
 }) {
   const started = Date.now();
   const effort = replyReasoningEffort(settings);
@@ -83,6 +84,7 @@ export async function generateReply({
           messages,
           tools,
           toolByName,
+          audit: toolAudit,
         })
       : await chat(settings, {
           ...options,

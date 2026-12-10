@@ -52,6 +52,7 @@ import { clearMemories } from '../lib/memory.js';
 import { cancelReminder } from '../lib/reminders.js';
 import { cancelTask, completeTask } from '../lib/tasks.js';
 import { clearAssistantHistory } from '../lib/owner-assistant.js';
+import { clearToolCalls } from '../lib/tool-log.js';
 import { getMcpTemplate } from '../lib/mcp-presets.js';
 
 async function answer(queryId, text = '', showAlert = false) {
@@ -315,6 +316,53 @@ async function route({ data, adminChatId, messageId, userId, user }) {
       );
     }
     await F.sendAssistantToolsScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
+  if (root === 'journal') {
+    const action = parts[1] || 'menu';
+    if (action === 'filter') {
+      await F.sendToolJournalScreen({
+        adminChatId,
+        messageId,
+        edit,
+        user,
+        page: 0,
+        filter: String(parts[2] || 'all'),
+      });
+      return;
+    }
+    if (action === 'page') {
+      await F.sendToolJournalScreen({
+        adminChatId,
+        messageId,
+        edit,
+        user,
+        page: Number(parts[2] || 0),
+        filter: String(parts[3] || 'all'),
+      });
+      return;
+    }
+    if (action === 'view') {
+      await F.sendToolJournalEntry({
+        adminChatId,
+        messageId,
+        edit,
+        user,
+        callId: Number(parts[2] || 0),
+      });
+      return;
+    }
+    if (action === 'clear') {
+      await F.sendConfirmClearJournal({ adminChatId, messageId, edit });
+      return;
+    }
+    if (action === 'clear2') {
+      await clearToolCalls(user.id);
+      await F.sendToolJournalScreen({ adminChatId, messageId, edit, user });
+      return;
+    }
+    await F.sendToolJournalScreen({ adminChatId, messageId, edit, user });
     return;
   }
 

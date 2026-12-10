@@ -1,6 +1,6 @@
 import { api, db, InputFile } from 'sdk';
 import { and, desc, eq, like, or } from 'sdk/db';
-import { chats, messages, reminders, tasks, userMemories } from '../schema.js';
+import { chats, messages, reminders, tasks, toolCalls, userMemories } from '../schema.js';
 import { getMcpToolset } from './mcp.js';
 import { listChats, statsChat, statsGlobal, updateChat } from './dialogs.js';
 import { formatCalendarEvents, upcomingEvents } from './calendar.js';
@@ -774,10 +774,16 @@ export async function getMemoryContext(userId, settings) {
 
 export async function countAssistantData(userId) {
   const uid = Number(userId || 0);
-  const [memoryCount, reminderCount, taskCount] = await Promise.all([
+  const [memoryCount, reminderCount, taskCount, toolCallCount] = await Promise.all([
     db.$count(userMemories, uid ? eq(userMemories.appUserId, uid) : undefined),
     db.$count(reminders, uid ? eq(reminders.appUserId, uid) : undefined),
     db.$count(tasks, uid ? and(eq(tasks.appUserId, uid), eq(tasks.status, 'open')) : undefined),
+    db.$count(toolCalls, uid ? eq(toolCalls.appUserId, uid) : undefined),
   ]);
-  return { memories: memoryCount, reminders: reminderCount, tasks: taskCount };
+  return {
+    memories: memoryCount,
+    reminders: reminderCount,
+    tasks: taskCount,
+    toolCalls: toolCallCount,
+  };
 }
