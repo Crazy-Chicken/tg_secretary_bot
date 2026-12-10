@@ -973,6 +973,7 @@ export function styleScreen(s) {
 Обращение: <b>${esc(ADDRESS_FORMS[s.addressForm]?.label || s.addressForm)}</b>
 
 Имя ассистента: <b>${esc(s.assistantName || 'AI-секретарь')}</b>
+Markdown в ответах клиентам: <b>${s.markdownEnabled !== false ? 'включён' : 'выключен'}</b>
 Подпись: ${s.signature ? esc(clip(s.signature, 120)) : '<i>не задана</i>'}
 Инструкции: ${s.instructions ? esc(clip(s.instructions, 140)) : '<i>не заданы</i>'}
 База знаний: ${s.knowledge ? esc(clip(s.knowledge, 140)) : '<i>пустая</i>'}
@@ -985,8 +986,8 @@ export function styleScreen(s) {
       [btn(`Тон: ${TONES[s.tone]?.label || '—'}`, 'style:tone'), btn(`Язык: ${LANGUAGES[s.language]?.label || '—'}`, 'style:lang')],
       [btn(`Длина: ${LENGTHS[s.replyLength]?.label || '—'}`, 'style:len'), btn(`Эмодзи: ${EMOJIS[s.emoji]?.label || '—'}`, 'style:emoji')],
       [btn(`Обращение: ${ADDRESS_FORMS[s.addressForm]?.label || '—'}`, 'style:addr'), btn('✍️ Подпись', 'style:sign')],
-      [btn(`🧑‍💼 Имя: ${shortName(s.assistantName || 'AI-секретарь', 18)}`, 'style:name'), btn('📌 Инструкции', 'style:instr')],
-      [btn('📚 База знаний', 'style:know')],
+      [btn(`🧑‍💼 Имя: ${shortName(s.assistantName || 'AI-секретарь', 18)}`, 'style:name'), btn(`Markdown: ${s.markdownEnabled !== false ? 'вкл' : 'выкл'}`, 'style:markdown')],
+      [btn('📌 Инструкции', 'style:instr'), btn('📚 База знаний', 'style:know')],
       [btn('↩️ Сбросить стиль', 'style:reset')],
       back('main'),
     ],

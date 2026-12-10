@@ -171,6 +171,7 @@ function personalDefaults(global) {
     replyLength: global.replyLength || 'medium',
     emoji: global.emoji || 'light',
     addressForm: global.addressForm || 'auto',
+    markdownEnabled: true,
     signature: global.signature || '',
     instructions: global.instructions || '',
     knowledge: global.knowledge || '',

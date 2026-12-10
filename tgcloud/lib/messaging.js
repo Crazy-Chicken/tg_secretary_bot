@@ -30,7 +30,10 @@ export async function sendBusinessText({
   const body = clip(text, 4000);
   if (!body) throw new Error('Пустой текст ответа.');
 
-  const rendered = kind === 'ai' ? markdownForTelegram(body) : { text: body };
+  const rendered =
+    kind === 'ai' && settings?.markdownEnabled !== false
+      ? markdownForTelegram(body)
+      : { text: body };
   const sent = await api.sendMessage({
     chat_id: chat.tgChatId,
     business_connection_id: connection.id,

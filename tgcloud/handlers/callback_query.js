@@ -982,6 +982,13 @@ async function route({ data, adminChatId, messageId, userId, user }) {
       await showScreen({ chatId: adminChatId, messageId, screen, edit });
       return;
     }
+    if (action === 'markdown') {
+      await updateUserSettings(user.id, {
+        markdownEnabled: s.markdownEnabled === false,
+      });
+      await F.sendStyleScreen({ adminChatId, messageId, edit, user });
+      return;
+    }
     if (action === 'name') {
       await setAdminState(userId, 'await_assistant_name', {});
       await promptText(
@@ -1025,6 +1032,7 @@ async function route({ data, adminChatId, messageId, userId, user }) {
         replyLength: 'medium',
         emoji: 'light',
         addressForm: 'auto',
+        markdownEnabled: true,
         signature: '',
         instructions: '',
         knowledge: '',

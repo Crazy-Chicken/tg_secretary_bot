@@ -152,6 +152,7 @@ export const userSettings = table('user_settings', {
   replyLength: text('reply_length').default('medium'),
   emoji: text('emoji').default('light'),
   addressForm: text('address_form').default('auto'),
+  markdownEnabled: boolean('markdown_enabled').default(true),
   signature: text('signature').default(''),
   instructions: text('instructions').default(''),
   knowledge: text('knowledge').default(''),

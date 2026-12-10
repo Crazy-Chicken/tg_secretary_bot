@@ -232,7 +232,11 @@ Business-specific rules that bite:
   model HTML to `parse_mode: HTML`. Tables are intentionally unsupported; if
   rendered HTML exceeds the message limit, fall back to escaped/clipped plain
   text. Markdown is applied to business AI replies, owner assistant replies,
-  summaries and `/ask`; manual owner messages stay plain.
+  summaries and `/ask`; manual owner messages stay plain. Per-user
+  `user_settings.markdown_enabled` (default true, **✍️ Стиль ответов**)
+  controls only business AI replies: when false, the reply prompt forbids
+  Markdown and `sendBusinessText` does not convert it. Owner assistant,
+  summaries and `/ask` always render Markdown.
 - Owner assistant progress (`user_settings.assistant_work_mode`:
   `off`/`status`/`tools`) edits a single message while tools run and can keep a
   separate work-log message. The owner assistant uses `opencode.chatStream`
@@ -285,8 +289,9 @@ Business-specific rules that bite:
   setting, and the global user-MCP switch). Personal
   style/schedule/notifications/retention, chosen context depth, AI-parameter
   overrides, reply mode/categories/confidence, assistant name, assistant work
-  mode, memory, reminders, tasks, calendar ICS URL, business-MCP/memory
-  opt-ins and the nullable web-search preference live in `user_settings`;
+  mode, Markdown-in-customer-replies, memory, reminders, tasks, calendar ICS
+  URL, business-MCP/memory opt-ins and the nullable web-search preference live
+  in `user_settings`;
   per-chat reply mode is `chats.reply_mode`. Use
   `getGlobalSettings` for admin/OpenCode and `getUserSettings` /
   `effectiveSettings` for personal screens and business replies.
