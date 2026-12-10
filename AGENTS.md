@@ -74,6 +74,7 @@ Key lib modules:
 | `lib/mcp.js` | User MCP servers (Streamable HTTP), JSON-RPC/SSE, tools/list, tools/call, sessions and tool cache. |
 | `lib/mcp-agent.js` | Generic tool-calling loop between OpenCode, built-in Telegram tools and MCP tools; records the tool journal. |
 | `lib/tool-log.js` | Tool-call audit journal: args summary, result preview, status, latency; redacts secrets/large text. |
+| `lib/tool-artifacts.js` | Full large tool results, owner-scoped, pruned to 100 per user; read via `artifact_read`. |
 | `lib/mcp-search.js` | Built-in keyless web search through Exa, Parallel and You.com MCP servers. |
 | `lib/assistant-tools.js` | Built-in Telegram tools: chat/message search, unread digest, stats, pause/resume, memory, reminders, tasks, calendar. |
 | `lib/owner-assistant.js` | Owner-only AI chat in the bot's private chat, with history and the full owner toolset. |
@@ -132,7 +133,13 @@ Business-specific rules that bite:
   query by `user.id`. Tools are read-only except pause/resume, memory and
   reminders; they must never touch another user's chats/messages. MCP tools are
   merged into the same loop when `settings.mcpEnabled` is true. The loop is
-  bounded (5 rounds, 4 calls per round) and tool results are untrusted data.
+  bounded by a generic budget (16 steps / 8 rounds), not by "4 calls per round".
+  Every returned tool call must get a matching tool message; over-budget calls
+  receive an explicit "skipped" response. Arguments are checked against the
+  tool JSON schema (required/type/enum, with numeric/boolean coercion); large
+  results are stored in `tool_artifacts` and returned as a clipped preview plus
+  `artifact_read` (owner-only). A provider that rejects `tools` falls back to a
+  normal completion. Tool results are untrusted data.
   Every executed tool call is written to `tool_calls` with `app_user_id`,
   `chat_id`, `context` (`owner`/`business`), tool name, summarized args,
   result preview, `ok`/`error` and latency. `tool-log.js` must redact
@@ -285,7 +292,7 @@ Business-specific rules that bite:
   (`ctx:*`), AI overrides (`uaip:*`) and web search (`web:toggle`).
 - Data isolation is by `app_user_id` on `connections`, `chats`, `messages`,
   `ai_runs`, `summaries`, `user_memories`, `reminders`, `tasks`,
-  `assistant_messages`, and `tool_calls`. Ordinary users may
+  `assistant_messages`, `tool_calls`, and `tool_artifacts`. Ordinary users may
   only access rows matching their `users.id`; admins may inspect any user.
   Never add an unscoped list/stat query for a user-facing screen. Built-in
   tools must resolve every chat/message by both id and `app_user_id`.

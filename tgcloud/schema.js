@@ -398,6 +398,19 @@ export const toolCalls = table('tool_calls', {
   contextIdx: index('idx_tool_calls_context').on(t.context),
 }));
 
+// Large tool results are stored here instead of being silently truncated.
+// Owner tools can page through them with `artifact_read`; business replies do
+// not expose that tool.
+export const toolArtifacts = table('tool_artifacts', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  appUserId: integer('app_user_id').default(0),
+  toolName: text('tool_name').default(''),
+  content: text('content').notNull(),
+  createdAt: integer('created_at').default(sql`(unixepoch())`),
+}, (t) => ({
+  userTimeIdx: index('idx_tool_artifacts_user_time').on(t.appUserId, t.createdAt),
+}));
+
 // Reminders and follow-ups. The external /cron processes due rows.
 export const reminders = table('reminders', {
   id: integer('id').primaryKey({ autoIncrement: true }),

@@ -5,6 +5,7 @@ import { getMcpToolset } from './mcp.js';
 import { listChats, statsChat, statsGlobal, updateChat } from './dialogs.js';
 import { formatCalendarEvents, upcomingEvents } from './calendar.js';
 import { buildDocument, readDocument } from './documents.js';
+import { readArtifact } from './tool-artifacts.js';
 import {
   addMemory,
   deleteMemory,
@@ -577,6 +578,31 @@ function buildBuiltins({ user, chat, settings }) {
     async (args) => {
       const ok = await cancelTask(args?.id, uid);
       return ok ? `Задача #${args.id} отменена.` : 'Задача не найдена.';
+    },
+  );
+
+  add(
+    fn(
+      'artifact_read',
+      'Прочитать полный результат инструмента, сохранённый как artifact. Используй после сообщения о artifact #id.',
+      {
+        id: { type: 'integer', description: 'ID artifact из результата инструмента.' },
+        offset: { type: 'integer', description: 'Необязательное смещение в символах.' },
+        limit: { type: 'integer', description: 'Сколько символов вернуть, до 12000.' },
+      },
+    ),
+    async (args) => {
+      const artifact = await readArtifact(args?.id, uid);
+      if (!artifact) return 'Artifact не найден.';
+      const content = String(artifact.content || '');
+      const offset = Math.max(0, Number(args?.offset) || 0);
+      const limit = Math.max(1, Math.min(12000, Number(args?.limit) || 5000));
+      const part = content.slice(offset, offset + limit);
+      const more =
+        offset + limit < content.length
+          ? `\n\n[Продолжение: offset=${offset + limit}, всего ${content.length} символов]`
+          : '';
+      return `Artifact #${artifact.id} · ${artifact.toolName || 'tool'}\n\n${part}${more}`;
     },
   );
 
