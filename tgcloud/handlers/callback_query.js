@@ -1175,6 +1175,7 @@ async function route({ data, adminChatId, messageId, userId, user }) {
     }
     if (action === 'esc') await updateUserSettings(user.id, { escalationEnabled: !s.escalationEnabled });
     if (action === 'reply') await updateUserSettings(user.id, { notifyOnAiReply: !s.notifyOnAiReply });
+    if (action === 'catchup') await updateUserSettings(user.id, { notifyOnCatchup: !s.notifyOnCatchup });
     if (action === 'error') await updateUserSettings(user.id, { notifyOnError: !s.notifyOnError });
     if (action === 'digest') await updateUserSettings(user.id, { autoDigestEnabled: !s.autoDigestEnabled });
     await F.sendNotificationsScreen({ adminChatId, messageId, edit, user });

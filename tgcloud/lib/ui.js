@@ -1296,6 +1296,7 @@ export function notificationsScreen(s, pausePresets = []) {
 
 Эскалации: <b>${s.escalationEnabled ? 'включены' : 'выключены'}</b>
 Уведомлять о каждом AI-ответе: <b>${s.notifyOnAiReply ? 'да' : 'нет'}</b>
+Уведомлять о фоновом догоне cron: <b>${s.notifyOnCatchup ? 'да' : 'нет'}</b>
 Уведомлять об ошибках: <b>${s.notifyOnError ? 'да' : 'нет'}</b>
 Автосводка при заходе раз в 24 часа: <b>${s.autoDigestEnabled ? 'включена' : 'выключена'}</b>
 История в эскалации: <b>${Number(s.escalationHistoryCount || 0)} сообщений</b>
@@ -1307,9 +1308,9 @@ export function notificationsScreen(s, pausePresets = []) {
 <i>Когда вы отвечаете в чате вручную, AI замолкает на это время. После окончания паузы зависшее сообщение обработает внешний cron (GitHub Actions) или кнопка «Ответить на непрочитанное». Эскалации приходят, когда AI не уверен, вопрос требует владельца или клиент прислал вложение без текста.</i>`,
     keyboard: [
       [btn(`Эскалации: ${s.escalationEnabled ? 'вкл' : 'выкл'}`, 'notif:esc'), btn(`AI-ответы: ${s.notifyOnAiReply ? 'вкл' : 'выкл'}`, 'notif:reply')],
-      [btn(`Ошибки: ${s.notifyOnError ? 'вкл' : 'выкл'}`, 'notif:error'), btn(`Автосводка: ${s.autoDigestEnabled ? 'вкл' : 'выкл'}`, 'notif:digest')],
+      [btn(`Фоновый cron: ${s.notifyOnCatchup ? 'вкл' : 'выкл'}`, 'notif:catchup'), btn(`Ошибки: ${s.notifyOnError ? 'вкл' : 'выкл'}`, 'notif:error')],
+      [btn(`Автосводка: ${s.autoDigestEnabled ? 'вкл' : 'выкл'}`, 'notif:digest'), btn(`Пауза: ${s.pauseMinutes ? `${s.pauseMinutes} мин` : 'выкл'}`, 'notif:pause')],
       [btn(`📜 История: ${Number(s.escalationHistoryCount || 0)}`, 'notif:eshist'), btn(`🤖 Черновик: ${s.escalationIncludeDraft ? 'вкл' : 'выкл'}`, 'notif:esdraft')],
-      [btn(`Пауза: ${s.pauseMinutes ? `${s.pauseMinutes} мин` : 'выкл'}`, 'notif:pause')],
       back('main'),
     ],
   };

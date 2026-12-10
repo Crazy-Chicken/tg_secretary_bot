@@ -188,6 +188,7 @@ function personalDefaults(global) {
     escalationHistoryCount: Number(global.escalationHistoryCount ?? 5),
     escalationIncludeDraft: Boolean(global.escalationIncludeDraft ?? true),
     notifyOnAiReply: Boolean(global.notifyOnAiReply ?? false),
+    notifyOnCatchup: false,
     notifyOnError: Boolean(global.notifyOnError ?? true),
     autoDigestEnabled: Boolean(global.autoDigestEnabled ?? false),
     lastDigestAt: 0,

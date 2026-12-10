@@ -273,7 +273,10 @@ Business-specific rules that bite:
   reminders run even when `autoRetryExpired` is off. This is intentionally the
   only automatic global scan: do not add catch-up calls to `/start`, every
   message, or every menu action. The manual "▶️ Догнать паузы" admin button is
-  only for emergencies.
+  only for emergencies. Cron catch-up notifications use the separate
+  `user_settings.notifyOnCatchup` flag (default **false**), not
+  `notifyOnAiReply`; background catch-up must stay silent unless the user opts
+  in.
   No public endpoint and no bot token in GitHub are needed.
 - The initial admin is `settings.adminUserId` (migrated from the old project)
   or `APP.adminTelegramId` in `lib/config.js`. If neither is set and there are

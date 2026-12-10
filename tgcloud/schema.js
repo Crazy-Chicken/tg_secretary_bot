@@ -172,6 +172,7 @@ export const userSettings = table('user_settings', {
   escalationHistoryCount: integer('escalation_history_count').default(5),
   escalationIncludeDraft: boolean('escalation_include_draft').default(true),
   notifyOnAiReply: boolean('notify_on_ai_reply').default(false),
+  notifyOnCatchup: boolean('notify_on_catchup').default(false),
   notifyOnError: boolean('notify_on_error').default(true),
   autoDigestEnabled: boolean('auto_digest_enabled').default(false),
   lastDigestAt: integer('last_digest_at').default(0),

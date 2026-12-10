@@ -52,16 +52,16 @@ export async function catchUpExpiredPauses({ limit = 2 } = {}) {
       reason: res.reason || '',
     });
 
+    const settings = await effectiveSettings(user.id);
     if (res.ok) {
-      const settings = await effectiveSettings(user.id);
-      if (settings?.notifyOnAiReply) {
+      if (settings?.notifyOnCatchup) {
         await notifyUser(
           user,
           `🤖 <b>AI ответил после паузы</b>\n<b>Чат:</b> ${esc(chat.title || 'без названия')}\n\n${esc(clip(res.reply, 500))}`,
           [[{ text: 'Открыть чат', callback_data: `chat:${chat.id}` }]],
         );
       }
-    } else if (res.reason === 'too_old') {
+    } else if (res.reason === 'too_old' && settings?.notifyOnCatchup) {
       await notifyUser(
         user,
         `⚠️ <b>Пропущено сообщение после паузы</b>\n<b>Чат:</b> ${esc(chat.title || 'без названия')}\nСообщение старше 24 часов — Telegram не разрешит ответить.`,
