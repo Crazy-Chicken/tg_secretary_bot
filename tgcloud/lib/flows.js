@@ -358,6 +358,48 @@ export async function sendAdminGlobalScreen({ adminChatId, messageId, edit = fal
   });
 }
 
+export async function sendAdminAiMenu({ adminChatId, messageId, edit = false, user }) {
+  if (!isAdmin(user)) {
+    return showScreen({
+      chatId: adminChatId,
+      messageId,
+      screen: {
+        text: '⚠️ Недостаточно прав.',
+        keyboard: [[{ text: '🏠 Меню', callback_data: 'admin:home' }]],
+      },
+      edit,
+    });
+  }
+  const global = await getGlobalSettings();
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.adminAiScreen({ global }),
+    edit,
+  });
+}
+
+export async function sendAdminIntegrationsMenu({ adminChatId, messageId, edit = false, user }) {
+  if (!isAdmin(user)) {
+    return showScreen({
+      chatId: adminChatId,
+      messageId,
+      screen: {
+        text: '⚠️ Недостаточно прав.',
+        keyboard: [[{ text: '🏠 Меню', callback_data: 'admin:home' }]],
+      },
+      edit,
+    });
+  }
+  const global = await getGlobalSettings();
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.adminIntegrationsScreen({ global }),
+    edit,
+  });
+}
+
 export async function sendAdminAssistantScreen({ adminChatId, messageId, edit = false, user }) {
   if (!isAdmin(user)) {
     return showScreen({

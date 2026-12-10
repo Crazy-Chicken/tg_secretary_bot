@@ -596,6 +596,16 @@ async function route({ data, adminChatId, messageId, userId, user }) {
     return;
   }
 
+  if (root === 'admin' && parts[1] === 'ai' && admin) {
+    await F.sendAdminAiMenu({ adminChatId, messageId, edit, user });
+    return;
+  }
+
+  if (root === 'admin' && parts[1] === 'integrations' && admin) {
+    await F.sendAdminIntegrationsMenu({ adminChatId, messageId, edit, user });
+    return;
+  }
+
   if (root === 'adminassist' && admin) {
     const action = parts[1] || 'menu';
     if (action === 'mode') {

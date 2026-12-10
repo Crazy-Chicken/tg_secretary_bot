@@ -632,12 +632,45 @@ MCP-инструменты: <b>${global.mcpEnabled ? 'включены' : 'вы�
 <i>Здесь только то, что влияет на всех пользователей.</i>`,
     keyboard: [
       [btn('👥 Пользователи', 'users:0'), btn('🌐 Общие лимиты', 'adminlimits:menu')],
-      [btn('⚙️ OpenCode', 'oc:menu'), btn('🧠 Пресеты контекста', 'adminctx:menu')],
-      [btn('⏸ Пресеты паузы', 'adminpause:menu'), btn('🎛 Параметры модели', 'adminai:menu')],
-      [btn('🧠 Режим и инструменты', 'adminassist:menu')],
-      [btn('🌐 Веб-поиск', 'adminweb:menu'), btn('🧰 MCP', 'adminmcp:menu')],
-      [btn('▶️ Догнать паузы', 'admin:cron')],
+      [btn('🤖 AI и модели', 'admin:ai'), btn('🧠 Режим и инструменты', 'adminassist:menu')],
+      [btn('🌐 Поиск и MCP', 'admin:integrations'), btn('▶️ Догнать паузы', 'admin:cron')],
       [btn('⬅️ К разделам', 'admin:home')],
+    ],
+  };
+}
+
+export function adminAiScreen({ global }) {
+  return {
+    text: `<b>🤖 AI и модели</b>
+
+Модель: <code>${esc(global.opencodeModel || '—')}</code>
+OpenCode: ${global.opencodeApiKey ? '✅ ключ сохранён' : '❌ ключ не задан'}
+Параметры модели: <b>${reasoningLabel(global.replyReasoningEffort)} / ${Number(global.replyTemperature ?? 0.35).toFixed(2)}</b>
+Контекст по умолчанию: <b>${num(global.maxContextMessages)}</b> сообщений
+Пауза по умолчанию: <b>${Number(global.pauseMinutes ?? 60)} мин</b>
+
+<i>Здесь настраиваются модель, её параметры и значения по умолчанию. Режим ответов и инструменты — в соседнем разделе.</i>`,
+    keyboard: [
+      [btn('⚙️ OpenCode', 'oc:menu'), btn('🎛 Параметры модели', 'adminai:menu')],
+      [btn('🧠 Пресеты контекста', 'adminctx:menu'), btn('⏸ Пресеты паузы', 'adminpause:menu')],
+      back('admin:global', '⬅️ К общим настройкам'),
+    ],
+  };
+}
+
+export function adminIntegrationsScreen({ global }) {
+  return {
+    text: `<b>🌐 Поиск и MCP</b>
+
+Веб-поиск: <b>${global.webSearchEnabled ? 'включён' : 'выключен'}</b>
+Провайдер: <b>${esc(webProviderLabel(global.webSearchProvider))}</b> · ключ: <b>${global.webSearchApiKey ? 'есть' : 'нет'}</b>
+Встроенный MCP-поиск: <b>${global.webSearchMcpEnabled ?? true ? 'включён' : 'выключен'}</b>
+Пользовательские MCP: <b>${global.mcpEnabled ? 'включены' : 'выключены'}</b>
+
+<i>Веб-поиск — общий мастер-выключатель и провайдер. MCP — доступ пользователей к своим серверам. Встроенные поисковые MCP работают отдельно.</i>`,
+    keyboard: [
+      [btn('🌐 Веб-поиск', 'adminweb:menu'), btn('🧰 MCP', 'adminmcp:menu')],
+      back('admin:global', '⬅️ К общим настройкам'),
     ],
   };
 }
