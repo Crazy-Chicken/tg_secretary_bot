@@ -140,7 +140,8 @@ export function assistantModeScreen({ s, chat = null }) {
   const categories = parseCategoryList(s.escalateCategories)
     .map((id) => REPLY_CATEGORIES[id] || id)
     .join(', ');
-  const backTo = isChat ? `chat:${chat.id}` : 'main';
+  const backTo = isChat ? `chat:${chat.id}` : 'settings:behavior';
+  const backLabel = isChat ? '⬅️ К чату' : '⬅️ К поведению';
   const prefix = isChat ? `chatmode:set:${chat.id}` : 'mode:set';
   const modeButtons = Object.entries(REPLY_MODES).map(([id, item]) =>
     btn(`${check(modeId === id)}${item.label}`, `${prefix}:${id}`),
@@ -156,7 +157,7 @@ export function assistantModeScreen({ s, chat = null }) {
     btn('⚙️ Категории эскалации', isChat ? `chatmode:categories:${chat.id}` : 'mode:categories'),
     btn(`🎯 Порог: ${Number(s.confidenceThreshold ?? 55)}%`, isChat ? `chatmode:confidence:${chat.id}` : 'mode:confidence'),
   ]);
-  rows.push(back(backTo));
+  rows.push(back(backTo, backLabel));
   return {
     text: `<b>🎛 Режим ответов${isChat ? ` · ${esc(chat.title || 'чат')}` : ''}</b>
 
@@ -241,7 +242,7 @@ export function assistantMenuScreen({ s, historyCount = 0 }) {
 
 <i>В чате ассистента не показываются кнопки под каждым ответом. Выйти можно командой /menu. Очистить историю — кнопкой ниже.</i>`,
     keyboard: [
-      [btn(`👀 Показ работы: ${work}`, 'assistant:work')],
+      [btn(`👀 Показ работы: ${work}`, 'assistant:work:menu')],
       [btn('🧹 Очистить историю', 'assistant:clear')],
       [btn('ℹ️ Что умеет', 'assistant:help')],
       back('main'),
@@ -249,8 +250,10 @@ export function assistantMenuScreen({ s, historyCount = 0 }) {
   };
 }
 
-export function assistantWorkScreen({ s }) {
+export function assistantWorkScreen({ s, origin = 'menu' }) {
   const current = s.assistantWorkMode || 'status';
+  const backTo = origin === 'behavior' ? 'settings:behavior' : 'assistant:menu';
+  const backLabel = origin === 'behavior' ? '⬅️ К поведению' : '⬅️ К ассистенту';
   return {
     text: `<b>👀 Показ работы ассистента</b>
 
@@ -262,10 +265,10 @@ export function assistantWorkScreen({ s }) {
 
 <i>Это влияет только на приватный чат с ассистентом, не на ответы клиентам.</i>`,
     keyboard: [
-      [btn(`${check(current === 'off')}Не показывать`, 'assistant:work:off')],
-      [btn(`${check(current === 'status')}Статус`, 'assistant:work:status')],
-      [btn(`${check(current === 'tools')}Журнал инструментов`, 'assistant:work:tools')],
-      back('assistant:menu'),
+      [btn(`${check(current === 'off')}Не показывать`, `assistant:work:set:off:${origin}`)],
+      [btn(`${check(current === 'status')}Статус`, `assistant:work:set:status:${origin}`)],
+      [btn(`${check(current === 'tools')}Журнал инструментов`, `assistant:work:set:tools:${origin}`)],
+      back(backTo, backLabel),
     ],
   };
 }
@@ -541,7 +544,7 @@ export function behaviorSettingsScreen({ s }) {
     keyboard: [
       [btn(`🎛 Режим: ${mode.label}`, 'mode:menu'), btn('✍️ Стиль и знания', 'style:menu')],
       [btn('🕐 Расписание', 'work:menu'), btn(`🧠 Контекст: ${num(s.maxContextMessages)}`, 'ctx:menu')],
-      [btn('🎛 AI-параметры', 'uaip:menu'), btn('👀 Показ работы', 'assistant:work')],
+      [btn('🎛 AI-параметры', 'uaip:menu'), btn('👀 Показ работы', 'assistant:work:behavior')],
       back('main'),
     ],
   };
@@ -717,7 +720,7 @@ export function adminMcpScreen({ global }) {
 <i>Когда доступ включён, пользователи могут добавлять свои MCP-серверы и разрешать AI вызывать их инструменты. Пользователи настраивают URL, заголовки и включение серверов самостоятельно. Встроенные MCP-поисковики Exa, Parallel и You.com работают отдельно и не зависят от этого рубильника. MCP-серверы могут выполнять внешние действия — включайте доступ только доверенным пользователям.</i>`,
     keyboard: [
       [btn(enabled ? '⏸ Выключить MCP' : '▶️ Включить MCP', 'adminmcp:toggle')],
-      back('admin:global', '⬅️ К общим настройкам'),
+      back('admin:integrations', '⬅️ К поиску и MCP'),
     ],
   };
 }
@@ -734,7 +737,7 @@ export function adminContextScreen({ global, presets }) {
 <i>Пользователь сам выбирает, сколько последних сообщений чата получает AI. Больше контекста — точнее ответы, но выше расход токенов. Администратор задаёт только набор доступных пресетов и значение по умолчанию.</i>`,
     keyboard: [
       [btn('✏️ Изменить пресеты', 'adminctx:presets')],
-      back('admin:global', '⬅️ К общим настройкам'),
+      back('admin:ai', '⬅️ К AI и моделям'),
     ],
   };
 }
@@ -751,7 +754,7 @@ export function adminPauseScreen({ global, presets }) {
 <i>Пауза срабатывает после ручного ответа владельца. Пользователь выбирает вариант в «Мои настройки → Уведомления и пауза». Администратор задаёт набор вариантов.</i>`,
     keyboard: [
       [btn('✏️ Изменить пресеты', 'adminpause:presets')],
-      back('admin:global', '⬅️ К общим настройкам'),
+      back('admin:ai', '⬅️ К AI и моделям'),
     ],
   };
 }
@@ -773,7 +776,7 @@ export function contextScreen({ s, presets }) {
 Сколько последних сообщений получает AI: <b>${num(current)}</b>
 
 <i>Больше контекста — точнее ответы, но выше расход токенов. Доступные варианты задаёт администратор.</i>`,
-    keyboard: [...rows, back('main')],
+    keyboard: [...rows, back('settings:behavior', '⬅️ К поведению')],
   };
 }
 
@@ -811,7 +814,7 @@ export function adminAiParamsScreen({ global }) {
     keyboard: [
       ...effortRows,
       ...temperatureRows,
-      back('admin:global', '⬅️ К общим настройкам'),
+      back('admin:ai', '⬅️ К AI и моделям'),
     ],
   };
 }
@@ -853,7 +856,7 @@ export function userAiParamsScreen({ s, personal }) {
       ...effortRows,
       ...temperatureRows,
       [btn('↩️ Как у админа', 'uaip:reset')],
-      back('main'),
+      back('settings:behavior', '⬅️ К поведению'),
     ],
   };
 }
@@ -875,7 +878,7 @@ export function mcpScreen({ servers = [], enabled = false }) {
     keyboard: [
       ...rows.map((row) => [row]),
       [btn('➕ Добавить MCP-сервер', 'mcp:add'), btn('✨ Шаблоны', 'mcppreset:menu')],
-      back('main'),
+      back('tools:menu', '⬅️ К возможностям'),
     ],
   };
 }
@@ -959,7 +962,7 @@ export function adminWebSearchScreen({ global }) {
       providerButtons.slice(2),
       ...keyButtons.map((row) => [row]),
       [btn('🧪 Проверить провайдера', 'adminweb:test')],
-      back('admin:global', '⬅️ К общим настройкам'),
+      back('admin:integrations', '⬅️ К поиску и MCP'),
     ],
   };
 }
@@ -990,7 +993,7 @@ Markdown в ответах клиентам: <b>${s.markdownEnabled !== false ? 
       [btn(`🧑‍💼 Имя: ${shortName(s.assistantName || 'AI-секретарь', 18)}`, 'style:name'), btn(`Markdown: ${s.markdownEnabled !== false ? 'вкл' : 'выкл'}`, 'style:markdown')],
       [btn('📌 Инструкции', 'style:instr'), btn('📚 База знаний', 'style:know')],
       [btn('↩️ Сбросить стиль', 'style:reset')],
-      back('main'),
+      back('settings:behavior', '⬅️ К поведению'),
     ],
   };
 }
@@ -1223,12 +1226,12 @@ ${usageLine ? `Лимиты: ${usageLine}` : ''}${usageError ? `\n\n⚠️ Не 
         [btn('🌐 Base URL', 'oc:base'), btn('🎙 Модель голоса', 'oc:voicemodels:0')],
         [btn('🖼 Модель фото', 'oc:visionmodels:0')],
         [btn('🗑 Удалить ключ', 'oc:delete')],
-        back('admin:global', '⬅️ К общим настройкам'),
+        back('admin:ai', '⬅️ К AI и моделям'),
       ]
     : [
         [btn('🔑 Добавить ключ', 'oc:key')],
         [btn('🌐 Изменить Base URL', 'oc:base')],
-        back('admin:global', '⬅️ К общим настройкам'),
+        back('admin:ai', '⬅️ К AI и моделям'),
       ];
 
   return { text, keyboard };
@@ -1519,7 +1522,7 @@ export function scheduleScreen({ s, workingNow }) {
       [btn('Изменить часы', 'work:time'), btn('Дни недели', 'work:days')],
       [btn('Часовой пояс', 'work:tz'), btn(s.offHoursMode === 'away' ? 'Режим: автоответ' : 'Режим: не отвечать', 'work:mode')],
       [btn('Текст автоответа', 'work:away')],
-      back('main'),
+      back('settings:behavior', '⬅️ К поведению'),
     ],
   };
 }

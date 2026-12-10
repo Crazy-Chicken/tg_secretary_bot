@@ -162,12 +162,18 @@ export async function sendAssistantMenu({ adminChatId, messageId, edit = false, 
   });
 }
 
-export async function sendAssistantWorkScreen({ adminChatId, messageId, edit = false, user }) {
+export async function sendAssistantWorkScreen({
+  adminChatId,
+  messageId,
+  edit = false,
+  user,
+  origin = 'menu',
+}) {
   const s = await effectiveSettings(user.id);
   return showScreen({
     chatId: adminChatId,
     messageId,
-    screen: ui.assistantWorkScreen({ s }),
+    screen: ui.assistantWorkScreen({ s, origin }),
     edit,
   });
 }

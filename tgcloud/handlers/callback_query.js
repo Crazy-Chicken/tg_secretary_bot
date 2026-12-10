@@ -406,11 +406,16 @@ async function route({ data, adminChatId, messageId, userId, user }) {
       return;
     }
     if (action === 'work') {
-      const value = String(parts[2] || '');
-      if (['off', 'status', 'tools'].includes(value)) {
-        await updateUserSettings(user.id, { assistantWorkMode: value });
+      const sub = String(parts[2] || '');
+      let origin = sub === 'behavior' ? 'behavior' : 'menu';
+      if (sub === 'set') {
+        const value = String(parts[3] || '');
+        origin = String(parts[4] || 'menu') === 'behavior' ? 'behavior' : 'menu';
+        if (['off', 'status', 'tools'].includes(value)) {
+          await updateUserSettings(user.id, { assistantWorkMode: value });
+        }
       }
-      await F.sendAssistantWorkScreen({ adminChatId, messageId, edit, user });
+      await F.sendAssistantWorkScreen({ adminChatId, messageId, edit, user, origin });
       return;
     }
     if (action === 'chat') {

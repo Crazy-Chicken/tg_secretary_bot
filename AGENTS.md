@@ -229,9 +229,9 @@ Business-specific rules that bite:
 - AI text may contain Markdown. Render it with `markdownForTelegram()` /
   `markdownToTelegramHtml()` before sending: it escapes HTML, protects code
   spans, validates links and emits only Telegram-supported tags. Never pass raw
-  model HTML to `parse_mode: HTML`. Tables are intentionally unsupported; if
-  rendered HTML exceeds the message limit, fall back to escaped/clipped plain
-  text. Markdown is applied to business AI replies, owner assistant replies,
+  model HTML to `parse_mode: HTML`. Telegram has no table entity, so Markdown
+  tables are rendered as aligned `<pre>` monospace blocks; if rendered HTML
+  exceeds the message limit, fall back to escaped/clipped plain text. Markdown is applied to business AI replies, owner assistant replies,
   summaries and `/ask`; manual owner messages stay plain. Per-user
   `user_settings.markdown_enabled` (default true, **✍️ Стиль ответов**)
   controls only business AI replies: when false, the reply prompt forbids
@@ -317,7 +317,10 @@ Business-specific rules that bite:
   (`adminctx:*`), defaults in **🛠 Общие настройки → 🎛 AI по умолчанию**
   (`adminai:*`), and web-search settings in
   **🛠 Общие настройки → 🌐 Веб-поиск** (`adminweb:*`). Users choose context
-  (`ctx:*`), AI overrides (`uaip:*`) and web search (`web:toggle`).
+  (`ctx:*`), AI overrides (`uaip:*`) and web search (`web:toggle`). A nested
+  settings screen's back button must return to its immediate parent
+  (`settings:behavior`, `tools:menu`, `admin:ai`, `admin:integrations`), not
+  blindly to `main`.
 - Data isolation is by `app_user_id` on `connections`, `chats`, `messages`,
   `ai_runs`, `summaries`, `user_memories`, `reminders`, `tasks`,
   `assistant_messages`, `tool_calls`, and `tool_artifacts`. Ordinary users may
