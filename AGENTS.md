@@ -116,7 +116,10 @@ Business-specific rules that bite:
   unanswered incoming after the last outgoing, and `runUnansweredBatch` sends
   **one** AI reply for the batch. `chats.aiProcessingAt` is a short DB lock so
   parallel webhook invocations do not answer the same burst twice; always
-  release it in `finally`. Obvious closing messages (`isNoReplyMessage`) are
+  release it in `finally`. Default lock TTL is 60s and `runUnansweredBatch`
+  calls `touchChatAiLock` before AI calls and on tool events, so a live slow
+  reply keeps the lock fresh while a dead worker goes stale quickly. If a lock
+  outlives its TTL, the next incoming message must be able to take it. Obvious closing messages (`isNoReplyMessage`) are
   skipped before the AI call; if the model returns `skip`, clear unread and do
   not send anything. The reply prompt must tell the model to answer all
   messages at once and to skip messages that need no reply.

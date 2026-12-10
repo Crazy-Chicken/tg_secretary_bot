@@ -501,11 +501,11 @@ export function batchText(batch) {
     .join('\n');
 }
 
-export async function acquireChatAiLock(chatId, ttlSec = 180) {
+export async function acquireChatAiLock(chatId, ttlSec = 60) {
   const id = Number(chatId);
   if (!id) return false;
   const now = nowSec();
-  const stale = now - Math.max(30, Number(ttlSec) || 180);
+  const stale = now - Math.max(15, Number(ttlSec) || 60);
   const result = await db
     .update(chats)
     .set({ aiProcessingAt: now, updatedAt: now })
@@ -517,6 +517,16 @@ export async function acquireChatAiLock(chatId, ttlSec = 180) {
     )
     .run();
   return Number(result?.rowsAffected || 0) > 0;
+}
+
+export async function touchChatAiLock(chatId) {
+  const id = Number(chatId);
+  if (!id) return;
+  await db
+    .update(chats)
+    .set({ aiProcessingAt: nowSec() })
+    .where(and(eq(chats.id, id), gt(chats.aiProcessingAt, 0)))
+    .run();
 }
 
 export async function releaseChatAiLock(chatId) {

@@ -7,6 +7,7 @@ import {
   getHistory,
   getUnansweredBatch,
   recordAiRun,
+  touchChatAiLock,
   updateChat,
   updateIncomingClassification,
   updateMessageText,
@@ -358,6 +359,7 @@ export async function runUnansweredBatch({
   let result;
   try {
     for (let attempt = 0; attempt < 3; attempt += 1) {
+      await touchChatAiLock(chat.id);
       last = lastOf(batch);
       const combined = batchText(batch);
       const history = await getHistory(
@@ -376,6 +378,7 @@ export async function runUnansweredBatch({
         }
       }
 
+      await touchChatAiLock(chat.id);
       result = await generateReply({
         appUserId: user.id,
         settings,
@@ -401,6 +404,9 @@ export async function runUnansweredBatch({
           appUserId: user.id,
           chatId: chat.id,
           context: 'business',
+        },
+        toolOnEvent: async () => {
+          await touchChatAiLock(chat.id);
         },
       });
 
