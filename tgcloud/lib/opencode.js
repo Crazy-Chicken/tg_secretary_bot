@@ -250,6 +250,7 @@ export async function listModels(settings) {
         output: Number.isFinite(output) ? output : null,
         context: Number(m.limit?.context || 0) || 0,
         audio: modalities.some((type) => String(type).startsWith('audio/')),
+        image: modalities.some((type) => String(type).startsWith('image/')),
         chatCompletions: apiKeys.includes('chat-completions'),
         training: Boolean(m.go?.training),
         limitedRegions: Boolean(m.go?.limited_regions),

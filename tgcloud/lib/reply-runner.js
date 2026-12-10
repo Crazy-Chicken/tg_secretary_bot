@@ -14,6 +14,7 @@ import {
 import { generateReply } from './ai.js';
 import { transcribeVoice } from './voice.js';
 import { readDocument } from './documents.js';
+import { describeImage } from './vision.js';
 import { getAssistantToolset, getMemoryContext } from './assistant-tools.js';
 import { sendBusinessText } from './messaging.js';
 import {
@@ -101,7 +102,8 @@ export function webQuery(batch) {
     (m) =>
       !isMediaOnly(m) &&
       !isNoReplyMessage(m) &&
-      m.mediaType !== 'document',
+      m.mediaType !== 'document' &&
+      m.mediaType !== 'photo',
   );
   const cleaned = messages.map((m) => cleanWebQuery(m.text)).filter(Boolean);
   if (!cleaned.length) return '';
@@ -260,6 +262,33 @@ export async function runUnansweredBatch({
         error: e?.message || String(e),
       });
       console.warn('document extraction failed', e?.message || e);
+    }
+  }
+
+  // Photos are described by a vision-capable model before the reply. The
+  // caption (if any) is kept before the description.
+  const photos = batch
+    .filter((m) => {
+      if (m.mediaType !== 'photo' || !m.mediaFileId) return false;
+      const value = String(m.text || '').trim();
+      if (/^\[фото\]\s+\S/i.test(value)) return false;
+      return !value || /^\s*\[.*\]\s*$/.test(value) || !/^\[фото\]/i.test(value);
+    })
+    .slice(0, 2);
+  for (const photo of photos) {
+    try {
+      const description = await describeImage({
+        settings,
+        message: photo,
+        appUserId: user.id,
+        chatId: chat.id,
+      });
+      const caption = String(photo.text || '').trim();
+      const prefix = /^\s*\[.*\]\s*$/.test(caption) ? '' : caption;
+      photo.text = `[фото]${prefix ? ` ${prefix}\n` : ' '}${description}`;
+      await updateMessageText(photo.id, photo.text, 8000);
+    } catch (e) {
+      console.warn('photo description failed', e?.message || e);
     }
   }
 

@@ -8,6 +8,15 @@ function addUsage(total, usage) {
   total.out += Number(usage?.out || 0);
 }
 
+async function emit(onEvent, event) {
+  if (typeof onEvent !== 'function') return;
+  try {
+    await onEvent(event);
+  } catch {
+    // Progress UI must never break the actual tool loop.
+  }
+}
+
 async function executeTool(binding, args) {
   if (!binding) return 'Инструмент не найден.';
   if (binding.kind === 'builtin') {
@@ -29,12 +38,14 @@ export async function chatWithTools(settings, {
   tools,
   toolByName,
   audit = {},
+  onEvent = null,
   ...options
 }) {
   const conversation = Array.isArray(messages) ? messages.slice() : [];
   const usage = { in: 0, out: 0 };
 
   for (let round = 0; round < 5; round += 1) {
+    await emit(onEvent, { type: 'thinking', round: round + 1 });
     const result = await chat(settings, {
       ...options,
       messages: conversation,
@@ -65,6 +76,7 @@ export async function chatWithTools(settings, {
       let error = '';
       const started = Date.now();
       const binding = toolByName?.[call.name];
+      await emit(onEvent, { type: 'tool_start', name: call.name });
       try {
         try {
           args = call.arguments ? JSON.parse(call.arguments) : {};
@@ -89,6 +101,14 @@ export async function chatWithTools(settings, {
         error,
         latencyMs: Date.now() - started,
       });
+      await emit(onEvent, {
+        type: 'tool_result',
+        name: call.name,
+        ok,
+        error,
+        latencyMs: Date.now() - started,
+        preview: clip(output, 300),
+      });
       conversation.push({
         role: 'tool',
         tool_call_id: call.id,
@@ -98,6 +118,7 @@ export async function chatWithTools(settings, {
   }
 
   // Force a final answer without tools after the tool budget is exhausted.
+  await emit(onEvent, { type: 'thinking' });
   const final = await chat(settings, {
     ...options,
     messages: conversation,

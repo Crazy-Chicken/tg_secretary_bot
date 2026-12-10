@@ -85,6 +85,7 @@ Key lib modules:
 | `lib/fflate.js` | Vendored fflate 0.8.2 (MIT) for pure-JS ZIP/DEFLATE; the runtime has no `DecompressionStream`. |
 | `lib/mcp-presets.js` | Curated MCP templates (Google Workspace, Exa, Notion, GitHub). |
 | `lib/voice.js` | Download Telegram voice notes and transcribe them with an audio-capable OpenCode model. |
+| `lib/vision.js` | Download Telegram photos and describe/OCR them with a vision-capable OpenCode model (`visionModel`). |
 | `lib/retry.js` | Retry unanswered incoming after unpausing or via "Ответить на непрочитанное" (uses the same batch runner). |
 | `lib/catchup.js` | Catch-up of expired pauses. Runs through the admin-only `/cron` command from the external cron, or the manual admin button in an emergency; never on every user action. |
 | `lib/messaging.js` | Send on behalf of the business account and persist the message. |
@@ -209,6 +210,21 @@ Business-specific rules that bite:
   `Tj`/`TJ`); complex PDFs, scans and unusual encodings may not extract and
   then fall back to escalation. Never send raw file bytes to an external
   service.
+- Photos use `lib/vision.js` and `settings.visionModel` (default
+  `deepseek-v4.1-flash`). `reply-runner` describes photos with captions before
+  the AI call; the photo text starts `[фото]`. If a document is followed by a
+  photo, the current batch must drive the answer: `documentContext` only
+  includes documents in that batch, and the prompt has an explicit photo block
+  telling the model not to re-tell previous documents. The admin model picker
+  filters `image && chatCompletions`; models with only Responses/Anthropic
+  endpoints are not used for Telegram photos.
+- Owner assistant progress (`user_settings.assistant_work_mode`:
+  `off`/`status`/`tools`) edits a single progress message while tools run and
+  can keep a separate work-log message. `chatWithTools` emits
+  `thinking`/`tool_start`/`tool_result`/`final` via `onEvent`; progress edits
+  must never break the actual tool loop. Owner assistant replies have **no
+  inline keyboard**; `/menu` exits and history is cleared from the Assistant
+  menu. Business replies do not use this progress UI.
 - Escalation cards offer both manual reply (`adm:reply`) and an AI reply
   (`adm:ai`). The AI path calls `retryUnread` with `includeEscalated` and
   `forceReply`, so escalated messages are included and the model is told to
@@ -236,28 +252,32 @@ Business-specific rules that bite:
   or `APP.adminTelegramId` in `lib/config.js`. If neither is set and there are
   no users yet, the first user becomes admin to avoid a lockout. New users get
   the `limited` role.
-- `settings` is global (OpenCode key/model/base/voice model, default limits,
-  cron, context and pause presets, default reply reasoning/temperature,
+- `settings` is global (OpenCode key/model/base/voice model/vision model,
+  default limits, cron, context and pause presets, default reply
+  reasoning/temperature,
   default reply mode/confidence/categories, built-in assistant-tool/memory/
   reminder switches, web-search master switch, built-in-MCP-search toggle,
   special-sources toggle, provider toggle, per-provider keys
   (`tavilyApiKey`/`braveApiKey`/`serperApiKey`), the default user search
   setting, and the global user-MCP switch). Personal
   style/schedule/notifications/retention, chosen context depth, AI-parameter
-  overrides, reply mode/categories/confidence, assistant name, memory,
-  reminders, tasks, calendar ICS URL, business-MCP/memory opt-ins and the
-  nullable web-search preference live in `user_settings`; per-chat reply mode
-  is `chats.reply_mode`. Use
+  overrides, reply mode/categories/confidence, assistant name, assistant work
+  mode, memory, reminders, tasks, calendar ICS URL, business-MCP/memory
+  opt-ins and the nullable web-search preference live in `user_settings`;
+  per-chat reply mode is `chats.reply_mode`. Use
   `getGlobalSettings` for admin/OpenCode and `getUserSettings` /
   `effectiveSettings` for personal screens and business replies.
   `effectiveSettings` uses personal context/reasoning/temperature when set,
   otherwise the admin default; for web search it combines the master switch,
   `personal.webSearchEnabled ?? global.webSearchDefaultEnabled`, and the key.
-  Admin screens: **🧠 Ассистент по умолчанию** (`adminassist:*`), **🧰
-  Инструменты** (`tools:*`), **🎛 Режим ответов** (`mode:*`, per-chat
+  Admin screens: **🧠 Режим и инструменты по умолчанию** (`adminassist:*`),
+  **🧰 Инструменты** (`tools:*`), **🎛 Режим ответов** (`mode:*`, per-chat
   `chatmode:*`), **🧠 Память** (`memory:*`), **⏰ Напоминания**
   (`reminders:*`), **📅 Google Calendar** (`calendar:*`), **✨ Шаблоны MCP**
-  (`mcppreset:*`).
+  (`mcppreset:*`), **📜 Журнал** (`journal:*`). User settings are grouped:
+  `settings:behavior` (mode/style/schedule/context/AI params), `tools:menu`
+  (tools/web/MCP/memory/reminders/tasks/calendar/journal), `assistant:menu`
+  (chat/work display/history), `web:menu`.
   The admin controls presets in **🛠 Общие настройки → 🧠 Пресеты контекста**
   (`adminctx:*`), defaults in **🛠 Общие настройки → 🎛 AI по умолчанию**
   (`adminai:*`), and web-search settings in

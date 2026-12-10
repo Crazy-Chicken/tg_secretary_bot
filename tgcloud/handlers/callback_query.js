@@ -154,6 +154,38 @@ async function route({ data, adminChatId, messageId, userId, user }) {
     return;
   }
 
+  if (root === 'settings' && parts[1] === 'behavior') {
+    await F.sendBehaviorSettingsScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
+  if (root === 'settings' && parts[1] === 'tools') {
+    await F.sendAssistantToolsScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
+  if (root === 'web') {
+    if (parts[1] === 'toggle') {
+      const [s, g] = await Promise.all([
+        getUserSettings(user.id),
+        getGlobalSettings(),
+      ]);
+      const current = s.webSearchEnabled ?? g.webSearchDefaultEnabled;
+      const enabled = !current;
+      if (enabled && !g.webSearchEnabled) {
+        await sendHint(adminChatId, '⚠️ Веб-поиск отключён администратором для всех.');
+        await F.sendWebSearchScreen({ adminChatId, messageId, edit, user });
+        return;
+      }
+      await updateUserSettings(user.id, { webSearchEnabled: enabled });
+      if (enabled && !g.webSearchApiKey) {
+        await sendHint(adminChatId, '⚠️ Веб-поиск включён, но администратор ещё не задал ключ.');
+      }
+    }
+    await F.sendWebSearchScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
   if (root === 'mode') {
     const action = parts[1] || 'menu';
     if (action === 'set') {
@@ -367,15 +399,26 @@ async function route({ data, adminChatId, messageId, userId, user }) {
   }
 
   if (root === 'assistant') {
-    const action = parts[1] || 'chat';
+    const action = parts[1] || 'menu';
+    if (action === 'menu') {
+      await F.sendAssistantMenu({ adminChatId, messageId, edit, user });
+      return;
+    }
+    if (action === 'work') {
+      const value = String(parts[2] || '');
+      if (['off', 'status', 'tools'].includes(value)) {
+        await updateUserSettings(user.id, { assistantWorkMode: value });
+      }
+      await F.sendAssistantWorkScreen({ adminChatId, messageId, edit, user });
+      return;
+    }
     if (action === 'chat') {
       await setAdminState(userId, 'owner_assistant', {});
-      await promptText(
-        adminChatId,
-        '🤖 <b>Ассистент на связи</b>\n\nНапишите запрос обычным сообщением. Я вижу чаты, сообщения, статистику, память, напоминания, задачи, календарь и MCP.\n\nНапример: «что у меня в непрочитанном?», «напомни через час позвонить маме», «найди в переписке адрес офиса».\n\n/menu — выйти и вернуться в панель.',
-        'main',
-        '🏠 Выйти',
-      );
+      await api.sendMessage({
+        chat_id: adminChatId,
+        text: '🤖 Ассистент на связи. Напишите запрос обычным сообщением.\n\nНапример: «что у меня в непрочитанном?», «напомни через час позвонить маме», «найди в переписке адрес офиса».\n\n/menu — выйти в панель.',
+        link_preview_options: { is_disabled: true },
+      });
       return;
     }
     if (action === 'exit') {
@@ -385,10 +428,19 @@ async function route({ data, adminChatId, messageId, userId, user }) {
     }
     if (action === 'clear') {
       await clearAssistantHistory(user.id);
-      await setAdminState(userId, 'owner_assistant', {});
-      await sendHint(adminChatId, '🧹 История диалога с ассистентом очищена. Продолжайте писать.');
+      await F.sendAssistantMenu({ adminChatId, messageId, edit, user });
       return;
     }
+    if (action === 'help') {
+      await sendHint(
+        adminChatId,
+        '🤖 <b>Что умеет ассистент</b>\n\nМожет искать по чатам и сообщениям, показывать непрочитанное и статистику, ставить паузы, запоминать факты, создавать напоминания и задачи, читать Google Calendar, документы и фото, вызывать MCP.\n\nОткрыть чат: /assistant\nВыйти: /menu',
+      );
+      await F.sendAssistantMenu({ adminChatId, messageId, edit, user });
+      return;
+    }
+    await F.sendAssistantMenu({ adminChatId, messageId, edit, user });
+    return;
   }
 
   if (root === 'tasks') {
@@ -663,25 +715,6 @@ async function route({ data, adminChatId, messageId, userId, user }) {
       });
     }
     await F.sendUserAiParamsScreen({ adminChatId, messageId, edit, user });
-    return;
-  }
-
-  if (root === 'web' && parts[1] === 'toggle') {
-    const [s, g] = await Promise.all([
-      getUserSettings(user.id),
-      getGlobalSettings(),
-    ]);
-    const current = s.webSearchEnabled ?? g.webSearchDefaultEnabled;
-    const enabled = !current;
-    if (enabled && !g.webSearchEnabled) {
-      await sendHint(adminChatId, '⚠️ Веб-поиск отключён администратором для всех.');
-      return;
-    }
-    await updateUserSettings(user.id, { webSearchEnabled: enabled });
-    if (enabled && !g.webSearchApiKey) {
-      await sendHint(adminChatId, '⚠️ Веб-поиск включён, но администратор ещё не задал ключ.');
-    }
-    await F.sendMainScreen({ adminChatId, messageId, edit, user });
     return;
   }
 
@@ -1376,6 +1409,25 @@ async function route({ data, adminChatId, messageId, userId, user }) {
       const id = parts.slice(2).join(':');
       if (id && /^[A-Za-z0-9._:/-]{2,80}$/.test(id)) {
         await updateGlobalSettings({ voiceModel: id, lastError: '', lastErrorAt: 0 });
+      }
+      await F.sendOpenCodeScreen({ adminChatId, messageId, edit, user });
+      return;
+    }
+    if (action === 'visionmodels' || action === 'visionrefresh') {
+      await F.sendModelsScreen({
+        adminChatId,
+        messageId,
+        page: Number(parts[2] || 0),
+        edit,
+        user,
+        mode: 'vision',
+      });
+      return;
+    }
+    if (action === 'setvision') {
+      const id = parts.slice(2).join(':');
+      if (id && /^[A-Za-z0-9._:/-]{2,80}$/.test(id)) {
+        await updateGlobalSettings({ visionModel: id, lastError: '', lastErrorAt: 0 });
       }
       await F.sendOpenCodeScreen({ adminChatId, messageId, edit, user });
       return;

@@ -17,6 +17,7 @@ import {
   runOwnerAssistant,
 } from '../lib/owner-assistant.js';
 import { readDocument } from '../lib/documents.js';
+import { describeImage } from '../lib/vision.js';
 import { validateCalendarUrl } from '../lib/calendar.js';
 import * as D from '../lib/dialogs.js';
 import * as F from '../lib/flows.js';
@@ -41,6 +42,7 @@ import {
   errorText,
   esc,
   isValidTimezone,
+  mediaFileId,
   nowSec,
   parseWorkTime,
 } from '../lib/util.js';
@@ -217,12 +219,6 @@ async function handleOwnerDocument({
         text: `📄 <b>${esc(name)}</b>\n\n${esc(response.text)}`,
         parse_mode: 'HTML',
         link_preview_options: { is_disabled: true },
-        reply_markup: {
-          inline_keyboard: [[
-            { text: '🧹 Очистить', callback_data: 'assistant:clear' },
-            { text: '🏠 Выйти', callback_data: 'assistant:exit' },
-          ]],
-        },
       });
     } else {
       await sendHint(
@@ -242,6 +238,67 @@ async function handleOwnerDocument({
     await sendHint(
       adminChatId,
       `⚠️ Не удалось прочитать документ: ${esc(errorText(e))}\n\nПоддерживаются TXT, MD, CSV, JSON, XML, HTML, RTF, DOCX, XLSX, PPTX, ODT/ODS/ODP и PDF.`,
+    );
+  }
+}
+
+async function handleOwnerPhoto({
+  message,
+  user,
+  state,
+  adminChatId,
+  userId,
+  globalSettings,
+}) {
+  if (state && state.action !== 'owner_assistant') {
+    await sendHint(
+      adminChatId,
+      '⚠️ Сейчас бот ждёт текстовый ввод. Завершите его командой /cancel и отправьте фото снова.',
+    );
+    return;
+  }
+  const fileId = mediaFileId(message);
+  if (!fileId) {
+    await sendHint(adminChatId, '⚠️ Не удалось получить фото.');
+    return;
+  }
+  await api.sendChatAction({ chat_id: adminChatId, action: 'typing' }).catch(() => {});
+  try {
+    const settings = await effectiveSettings(user.id);
+    const description = await describeImage({
+      settings,
+      message: { id: message.message_id, mediaFileId: fileId },
+      appUserId: user.id,
+      chatId: 0,
+    });
+    const caption = String(message.caption || '').trim();
+    await appendAssistantMessage(
+      user.id,
+      'user',
+      `Фото${caption ? `\nПодпись: ${caption}` : ''}:\n${description}`,
+    );
+    await setAdminState(userId, 'owner_assistant', {});
+    const response = await runOwnerAssistant({
+      user,
+      settings,
+      global: globalSettings,
+      text: caption
+        ? `Владелец прислал фото с подписью: «${caption}». Опиши фото и ответь на подпись.`
+        : 'Опиши, что на фото, и предложи, что с ним можно сделать.',
+    });
+    if (response.ok) {
+      await api.sendMessage({
+        chat_id: adminChatId,
+        text: response.text,
+        link_preview_options: { is_disabled: true },
+      });
+    } else {
+      await sendHint(adminChatId, '📷 Фото распознано. Задайте вопрос в чате с ассистентом.');
+    }
+  } catch (e) {
+    await sendHint(
+      adminChatId,
+      `⚠️ Не удалось распознать фото: ${esc(errorText(e))}\n\nАдминистратор может выбрать модель для фото в ⚙️ OpenCode → 🖼 Модель фото.`,
     );
   }
 }
@@ -485,30 +542,129 @@ async function handleState({
 
     case 'owner_assistant': {
       const settings = await effectiveSettings(user.id);
+      const workMode = ['off', 'status', 'tools'].includes(settings.assistantWorkMode)
+        ? settings.assistantWorkMode
+        : 'status';
       try {
         await api.sendChatAction({ chat_id: adminChatId, action: 'typing' });
       } catch {
         // Cosmetic.
       }
+
+      let progressId = 0;
+      let logLines = [];
+      const logHeader = '🧰 <b>Журнал работы</b>';
+      const editProgress = async (value) => {
+        if (!progressId) return;
+        try {
+          await api.editMessageText({
+            chat_id: adminChatId,
+            message_id: progressId,
+            text: value,
+            parse_mode: 'HTML',
+            link_preview_options: { is_disabled: true },
+          });
+        } catch {
+          // Edits are best effort; the final answer must still be sent.
+        }
+      };
+      const renderLog = () =>
+        `${logHeader}\n\n${logLines.slice(-12).join('\n') || 'Подготовка…'}`;
+
+      if (workMode !== 'off') {
+        try {
+          const progress = await api.sendMessage({
+            chat_id: adminChatId,
+            text:
+              workMode === 'tools'
+                ? `${logHeader}\n\nПодготовка…`
+                : '🤔 Думаю…',
+            parse_mode: 'HTML',
+            link_preview_options: { is_disabled: true },
+          });
+          progressId = progress.message_id;
+        } catch {
+          progressId = 0;
+        }
+      }
+
+      const onProgress = async (event) => {
+        if (!progressId) return;
+        if (event.type === 'thinking') {
+          if (workMode === 'status') await editProgress('🤔 Думаю…');
+          else await editProgress(renderLog());
+          return;
+        }
+        if (event.type === 'tool_start') {
+          if (workMode === 'status') {
+            await editProgress(`🔎 Вызываю <code>${esc(event.name)}</code>…`);
+          } else {
+            logLines.push(`⏳ <code>${esc(event.name)}</code>…`);
+            await editProgress(renderLog());
+          }
+          return;
+        }
+        if (event.type === 'tool_result') {
+          const line = event.ok
+            ? `✅ <code>${esc(event.name)}</code> · ${Number(event.latencyMs || 0)} мс`
+            : `⚠️ <code>${esc(event.name)}</code> · ошибка`;
+          if (workMode === 'status') {
+            await editProgress(`${line}\n✍️ Формирую ответ…`);
+          } else {
+            const index = logLines.findIndex(
+              (item) =>
+                item.startsWith('⏳') &&
+                item.includes(`<code>${esc(event.name)}</code>`),
+            );
+            if (index >= 0) logLines[index] = line;
+            else logLines.push(line);
+            await editProgress(`${renderLog()}\n\n✍️ Формирую ответ…`);
+          }
+          return;
+        }
+        if (event.type === 'error') {
+          await editProgress(`⚠️ Ошибка: ${esc(event.error || 'неизвестно')}`);
+        }
+      };
+
       const result = await runOwnerAssistant({
         user,
         settings,
         global: globalSettings,
         text,
+        onProgress,
       });
+
       if (result.ok) {
+        if (workMode === 'status' && progressId) {
+          try {
+            await api.deleteMessage({
+              chat_id: adminChatId,
+              message_id: progressId,
+            });
+          } catch {
+            // Keep the status if deletion failed.
+          }
+        }
+        if (workMode === 'tools' && progressId) {
+          if (!logLines.length) logLines.push('✍️ Ответ сформирован');
+          await editProgress(renderLog());
+        }
         await api.sendMessage({
           chat_id: adminChatId,
           text: result.text,
           link_preview_options: { is_disabled: true },
-          reply_markup: {
-            inline_keyboard: [[
-              { text: '🧹 Очистить', callback_data: 'assistant:clear' },
-              { text: '🏠 Выйти', callback_data: 'assistant:exit' },
-            ]],
-          },
         });
       } else {
+        if (progressId) {
+          await editProgress(
+            `⚠️ ${esc(
+              result.reason === 'limit'
+                ? result.text || 'Достигнут лимит AI-запросов.'
+                : 'Не удалось получить ответ. Попробуйте ещё раз.',
+            )}`,
+          );
+        }
         const why = {
           ai_off: 'AI выключен в настройках.',
           no_key: 'OpenCode не настроен администратором.',
@@ -779,6 +935,18 @@ export default async function (message) {
 
   if (message.document) {
     await handleOwnerDocument({
+      message,
+      user,
+      state,
+      adminChatId,
+      userId,
+      globalSettings,
+    });
+    return;
+  }
+
+  if (message.photo) {
+    await handleOwnerPhoto({
       message,
       user,
       state,

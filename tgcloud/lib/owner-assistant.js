@@ -26,6 +26,12 @@ export async function getAssistantHistory(appUserId, limit = HISTORY_LIMIT) {
   return rows.reverse();
 }
 
+export async function countAssistantHistory(appUserId) {
+  const uid = Number(appUserId || 0);
+  if (!uid) return 0;
+  return db.$count(assistantMessages, eq(assistantMessages.appUserId, uid));
+}
+
 export async function clearAssistantHistory(appUserId) {
   const uid = Number(appUserId || 0);
   if (!uid) return 0;
@@ -70,7 +76,22 @@ function buildPrompt({ user, settings, memories }) {
 ${memories ? `ПАМЯТЬ\n${memories}\n` : ''}${settings.instructions ? `ИНСТРУКЦИИ ВЛАДЕЛЬЦА\n${clip(settings.instructions, 3000)}\n` : ''}`;
 }
 
-export async function runOwnerAssistant({ user, settings, global = null, text }) {
+async function emitProgress(onProgress, event) {
+  if (typeof onProgress !== 'function') return;
+  try {
+    await onProgress(event);
+  } catch {
+    // Progress UI must never break the assistant response.
+  }
+}
+
+export async function runOwnerAssistant({
+  user,
+  settings,
+  global = null,
+  text,
+  onProgress = null,
+}) {
   const uid = Number(user?.id || 0);
   const question = String(text || '').trim();
   if (!uid || !question) return { ok: false, reason: 'empty' };
@@ -118,6 +139,7 @@ export async function runOwnerAssistant({ user, settings, global = null, text })
   messages.push({ role: 'user', content: question });
 
   const started = Date.now();
+  await emitProgress(onProgress, { type: 'thinking' });
   let result;
   try {
     result = toolset.tools.length
@@ -126,6 +148,7 @@ export async function runOwnerAssistant({ user, settings, global = null, text })
           tools: toolset.tools,
           toolByName: toolset.byName,
           audit: { appUserId: uid, chatId: 0, context: 'owner' },
+          onEvent: onProgress,
           temperature: Number(settings.replyTemperature ?? 0.4),
           maxTokens: 1800,
           sessionId: sessionFor('owner-assistant', uid),
@@ -137,6 +160,10 @@ export async function runOwnerAssistant({ user, settings, global = null, text })
           sessionId: sessionFor('owner-assistant', uid),
         });
   } catch (e) {
+    await emitProgress(onProgress, {
+      type: 'error',
+      error: e?.message || String(e),
+    });
     await recordAiRun({
       appUserId: uid,
       chatId: 0,
@@ -151,6 +178,10 @@ export async function runOwnerAssistant({ user, settings, global = null, text })
 
   const reply = clip(String(result.text || '').trim(), 4000);
   if (!reply) {
+    await emitProgress(onProgress, {
+      type: 'error',
+      error: 'empty response',
+    });
     await recordAiRun({
       appUserId: uid,
       chatId: 0,
@@ -174,6 +205,7 @@ export async function runOwnerAssistant({ user, settings, global = null, text })
     latencyMs: Date.now() - started,
     ok: true,
   });
+  await emitProgress(onProgress, { type: 'final', text: reply });
   await appendAssistantMessage(uid, 'user', question);
   await appendAssistantMessage(uid, 'assistant', reply);
   return {

@@ -18,6 +18,7 @@ export const settings = table('settings', {
   opencodeBaseUrl: text('opencode_base_url').default('https://opencode.ai/inference/go'),
   opencodeModel: text('opencode_model').default('deepseek-v4.1-flash'),
   voiceModel: text('voice_model').default('mimo-v2.6-flash'),
+  visionModel: text('vision_model').default('deepseek-v4.1-flash'),
   replyReasoningEffort: text('reply_reasoning_effort').default(''),
   replyTemperature: real('reply_temperature').default(0.35),
   contextMessagePresets: text('context_message_presets').default('12,24,48,96'),
@@ -140,6 +141,7 @@ export const userSettings = table('user_settings', {
   telegramToolsEnabled: boolean('telegram_tools_enabled').default(true),
   calendarIcsUrl: text('calendar_ics_url').default(''),
   calendarDaysAhead: integer('calendar_days_ahead').default(14),
+  assistantWorkMode: text('assistant_work_mode').default('status'),
   // Owner tools and memory can leak other chats if exposed to customers.
   // They stay off in business replies unless the owner explicitly opts in.
   businessMcpEnabled: boolean('business_mcp_enabled').default(false),

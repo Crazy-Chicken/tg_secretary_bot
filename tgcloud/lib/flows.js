@@ -13,6 +13,7 @@ import { askAboutDialogs, runConnectionTest, summarize } from './ai.js';
 import { retryUnread } from './retry.js';
 import { getMcpServer, listMcpServers } from './mcp.js';
 import { countAssistantData } from './assistant-tools.js';
+import { countAssistantHistory } from './owner-assistant.js';
 import { formatCalendarEvents, upcomingEvents } from './calendar.js';
 import { listMemories } from './memory.js';
 import { listReminders } from './reminders.js';
@@ -120,6 +121,52 @@ export async function sendConfidenceScreen({ adminChatId, messageId, edit = fals
     chatId: adminChatId,
     messageId,
     screen: ui.confidenceScreen({ s, chat }),
+    edit,
+  });
+}
+
+export async function sendBehaviorSettingsScreen({ adminChatId, messageId, edit = false, user }) {
+  const s = await effectiveSettings(user.id);
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.behaviorSettingsScreen({ s }),
+    edit,
+  });
+}
+
+export async function sendWebSearchScreen({ adminChatId, messageId, edit = false, user }) {
+  const [s, global] = await Promise.all([
+    effectiveSettings(user.id),
+    getGlobalSettings(),
+  ]);
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.webSearchScreen({ s, global }),
+    edit,
+  });
+}
+
+export async function sendAssistantMenu({ adminChatId, messageId, edit = false, user }) {
+  const [s, historyCount] = await Promise.all([
+    effectiveSettings(user.id),
+    countAssistantHistory(user.id),
+  ]);
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.assistantMenuScreen({ s, historyCount }),
+    edit,
+  });
+}
+
+export async function sendAssistantWorkScreen({ adminChatId, messageId, edit = false, user }) {
+  const s = await effectiveSettings(user.id);
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.assistantWorkScreen({ s }),
     edit,
   });
 }
@@ -637,6 +684,7 @@ export async function sendModelsScreen({
       context: 0,
       monthlyUsage: null,
       audio: ['mimo-v2.6-flash', 'mimo-v2.6-pro'].includes(m.id),
+      image: true,
       chatCompletions: ['mimo-v2.6-flash', 'mimo-v2.6-pro'].includes(m.id),
     }));
   }
@@ -652,6 +700,21 @@ export async function sendModelsScreen({
         input: 0.15,
         output: 0.6,
         audio: true,
+        image: true,
+        training: false,
+        limitedRegions: false,
+      }];
+    }
+  }
+  if (mode === 'vision') {
+    models = models.filter((m) => m.image && m.chatCompletions);
+    if (!models.length) {
+      models = [{
+        id: APP.defaultVisionModel,
+        name: 'DeepSeek V4.1 Flash',
+        input: 0.15,
+        output: 0.6,
+        image: true,
         training: false,
         limitedRegions: false,
       }];
@@ -670,8 +733,18 @@ export async function sendModelsScreen({
     screen: ui.modelsScreen({
       models,
       page: Number(page) || 0,
-      current: mode === 'voice' ? s.voiceModel || APP.defaultVoiceModel : s.opencodeModel,
-      recommended: mode === 'voice' ? APP.defaultVoiceModel : APP.recommendedModel,
+      current:
+        mode === 'voice'
+          ? s.voiceModel || APP.defaultVoiceModel
+          : mode === 'vision'
+            ? s.visionModel || APP.defaultVisionModel
+            : s.opencodeModel,
+      recommended:
+        mode === 'voice'
+          ? APP.defaultVoiceModel
+          : mode === 'vision'
+            ? APP.defaultVisionModel
+            : APP.recommendedModel,
       error,
       mode,
     }),

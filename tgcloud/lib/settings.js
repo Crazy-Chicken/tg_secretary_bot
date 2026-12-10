@@ -163,6 +163,7 @@ function personalDefaults(global) {
     telegramToolsEnabled: true,
     calendarIcsUrl: '',
     calendarDaysAhead: 14,
+    assistantWorkMode: 'status',
     businessMcpEnabled: false,
     businessMemoryEnabled: false,
     tone: global.tone || 'friendly',
@@ -246,6 +247,7 @@ export async function effectiveSettings(userId) {
     opencodeBaseUrl: global.opencodeBaseUrl,
     opencodeModel: global.opencodeModel,
     voiceModel: global.voiceModel || APP.defaultVoiceModel,
+    visionModel: global.visionModel || APP.defaultVisionModel,
     // Personal values override admin defaults. null means "use the default".
     replyReasoningEffort:
       personal.replyReasoningEffort ?? global.replyReasoningEffort ?? '',

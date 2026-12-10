@@ -117,13 +117,10 @@ ${admin ? `Модель: <code>${esc(s.opencodeModel || '—')}</code>\nOpenCode
   const keyboard = [
     [btn(s.aiEnabled ? '⏸ Выключить AI' : '▶️ Включить AI', 'ai:toggle'), btn('📊 Статистика', 'stats:24h')],
     [btn(`💬 Чаты${waiting ? ` (${waiting})` : ''}`, 'chats:0'), btn('📝 Сводка', 'sum:menu')],
-    [btn(`🎛 Режим: ${mode.label}`, 'mode:menu'), btn('🧰 Инструменты', 'tools:menu')],
-    [btn('🤖 Ассистент', 'assistant:chat'), btn('☑️ Задачи', 'tasks:menu')],
-    [btn('✍️ Стиль ответов', 'style:menu'), btn('🕐 Расписание', 'work:menu')],
-    [btn(`🧠 Контекст: ${num(s.maxContextMessages)}`, 'ctx:menu'), btn('🎛 AI-параметры', 'uaip:menu')],
-    [btn(`🌐 Веб-поиск: ${s.webSearchEnabled ? (global?.webSearchApiKey ? 'вкл' : 'вкл, нет ключа') : 'выкл'}`, 'web:toggle'), btn('🧰 MCP', 'mcp:menu')],
-    [btn('🔔 Уведомления', 'notif:menu'), btn('🗂 Данные', 'data:menu')],
-    [btn('💳 Мои лимиты', 'limits:me'), btn('❓ Помощь', 'help')],
+    [btn('🤖 Ассистент', 'assistant:menu'), btn('🎛 Поведение', 'settings:behavior')],
+    [btn('🧰 Возможности', 'tools:menu'), btn('🔔 Уведомления', 'notif:menu')],
+    [btn('🗂 Данные', 'data:menu'), btn('💳 Мои лимиты', 'limits:me')],
+    [btn('❓ Помощь', 'help')],
   ];
   if (admin) {
     keyboard.push([btn('⬅️ К разделам', 'admin:home')]);
@@ -226,9 +223,57 @@ export function confidenceScreen({ s, chat = null }) {
   };
 }
 
+export function assistantMenuScreen({ s, historyCount = 0 }) {
+  const work = {
+    off: 'не показывать',
+    status: 'статус в одном сообщении',
+    tools: 'отдельный журнал инструментов',
+  }[s.assistantWorkMode] || 'статус в одном сообщении';
+  return {
+    text: `<b>🤖 Ассистент</b>
+
+Это личный чат с AI в приватном чате бота. Здесь можно спрашивать про чаты, сообщения, непрочитанные, статистику, память, напоминания, задачи, календарь и документы.
+
+История диалога: <b>${num(historyCount)}</b> сообщений
+Отображение работы: <b>${esc(work)}</b>
+
+<i>В чате ассистента не показываются кнопки под каждым ответом. Выйти можно командой /menu. Очистить историю — кнопкой ниже.</i>`,
+    keyboard: [
+      [btn('▶️ Начать чат', 'assistant:chat')],
+      [btn(`👀 Показ работы: ${work}`, 'assistant:work')],
+      [btn('🧹 Очистить историю', 'assistant:clear')],
+      [btn('ℹ️ Что умеет', 'assistant:help')],
+      back('main'),
+    ],
+  };
+}
+
+export function assistantWorkScreen({ s }) {
+  const current = s.assistantWorkMode || 'status';
+  return {
+    text: `<b>👀 Показ работы ассистента</b>
+
+Сейчас: <b>${current === 'off' ? 'не показывать' : current === 'tools' ? 'отдельный журнал инструментов' : 'статус в одном сообщении'}</b>
+
+- <b>Не показывать</b> — только финальный ответ.
+- <b>Статус</b> — одно сообщение «Думаю… / Вызываю инструмент…», которое редактируется по мере работы и удаляется после ответа.
+- <b>Журнал инструментов</b> — отдельное сообщение с циклом работы и вызовами инструментов; финальный ответ приходит следующим сообщением.
+
+<i>Это влияет только на приватный чат с ассистентом, не на ответы клиентам.</i>`,
+    keyboard: [
+      [btn(`${check(current === 'off')}Не показывать`, 'assistant:work:off')],
+      [btn(`${check(current === 'status')}Статус`, 'assistant:work:status')],
+      [btn(`${check(current === 'tools')}Журнал инструментов`, 'assistant:work:tools')],
+      back('assistant:menu'),
+    ],
+  };
+}
+
 export function assistantToolsScreen({ s, counts = {}, calendarSet = false, global = null }) {
   return {
-    text: `<b>🧰 Инструменты ассистента</b>
+    text: `<b>🧰 Возможности и инструменты</b>
+
+Этот раздел — про то, <i>что AI умеет</i>. Как он отвечает и какой у него стиль — в «🎛 Поведение».
 
 Встроенные Telegram-инструменты: <b>${s.assistantToolsEnabled ? 'включены' : 'выключены'}</b>
 Память: <b>${s.assistantMemoryEnabled ? 'включена' : 'выключена'}</b> · записей: <b>${num(counts.memories || 0)}</b>
@@ -248,8 +293,9 @@ MCP в бизнес-чатах: <b>${s.businessMcpEnabled ? 'включён' : '
       [btn(`Встроенные инструменты: ${s.assistantToolsEnabled ? 'вкл' : 'выкл'}`, 'tools:toggle')],
       [btn(`🧠 Память: ${s.assistantMemoryEnabled ? 'вкл' : 'выкл'}`, 'memory:menu'), btn(`⏰ Напоминания: ${s.assistantRemindersEnabled ? 'вкл' : 'выкл'}`, 'reminders:menu')],
       [btn(`☑️ Задачи`, 'tasks:menu'), btn('📅 Google Calendar', 'calendar:menu')],
+      [btn('🌐 Веб-поиск', 'web:menu'), btn('🧰 MCP и шаблоны', 'mcp:menu')],
       [btn(`MCP клиентам: ${s.businessMcpEnabled ? 'вкл' : 'выкл'}`, 'tools:bizmcp'), btn(`Память клиентам: ${s.businessMemoryEnabled ? 'вкл' : 'выкл'}`, 'tools:bizmemory')],
-      [btn('🧰 MCP и шаблоны', 'mcp:menu'), btn('📜 Журнал инструментов', 'journal:menu')],
+      [btn('📜 Журнал инструментов', 'journal:menu')],
       back('main'),
     ],
   };
@@ -466,6 +512,56 @@ export function mcpTemplatesScreen({ templates = [] }) {
   };
 }
 
+export function behaviorSettingsScreen({ s }) {
+  const mode = REPLY_MODES[s.replyMode] || REPLY_MODES.assistant;
+  return {
+    text: `<b>🎛 Поведение ассистента</b>
+
+Здесь собрано то, <i>как</i> AI отвечает. Настройки инструментов и поиска — в разделе «🧰 Возможности».
+
+<b>🎛 Режим ответов</b>
+Сейчас: <b>${esc(mode.label)}</b> — ${mode.short}.
+Когда отвечать самому, а когда передавать вам.
+
+<b>✍️ Стиль и знания</b>
+Тон, язык, длина, подпись, инструкции и база знаний.
+
+<b>🕐 Расписание</b>
+Рабочие часы и автоответ вне графика.
+
+<b>🧠 Контекст</b>
+Сколько последних сообщений видит AI. Больше — точнее, но дороже.
+
+<b>🎛 AI-параметры</b>
+Уровень размышлений и температура. Обычно лучше оставить «авто».`,
+    keyboard: [
+      [btn(`🎛 Режим: ${mode.label}`, 'mode:menu'), btn('✍️ Стиль и знания', 'style:menu')],
+      [btn('🕐 Расписание', 'work:menu'), btn(`🧠 Контекст: ${num(s.maxContextMessages)}`, 'ctx:menu')],
+      [btn('🎛 AI-параметры', 'uaip:menu')],
+      back('main'),
+    ],
+  };
+}
+
+export function webSearchScreen({ s, global }) {
+  const enabled = Boolean(s.webSearchEnabled);
+  const adminEnabled = Boolean(global?.webSearchEnabled);
+  const keyReady = Boolean(global?.webSearchApiKey);
+  return {
+    text: `<b>🌐 Веб-поиск</b>
+
+Ваш поиск: <b>${enabled ? 'включён' : 'выключен'}</b>
+Поиск у администратора: <b>${adminEnabled ? 'включён' : 'выключен'}</b>
+Провайдер: <b>${esc(webProviderLabel(global?.webSearchProvider))}</b> · ключ: <b>${keyReady ? 'есть' : 'нет'}</b>
+
+<i>Поиск помогает отвечать на вопросы о погоде, курсах, новостях, ценах и актуальных событиях. Сначала используются погода/курсы и встроенные MCP-поисковики, затем выбранный провайдер. Если администратор выключил поиск глобально, личный переключатель не включит его.</i>`,
+    keyboard: [
+      [btn(enabled ? '⏸ Выключить поиск' : '▶️ Включить поиск', 'web:toggle')],
+      back('tools:menu'),
+    ],
+  };
+}
+
 export function adminHomeScreen({
   user,
   s,
@@ -528,7 +624,7 @@ OpenCode: ${global.opencodeApiKey ? '✅ ключ сохранён' : '❌ кл�
 Догон пауз: <b>${global.autoRetryExpired ? 'включён' : 'выключен'}</b>
 Пресеты контекста: <b>${esc(global.contextMessagePresets || '12,24,48,96')}</b>
 Пресеты паузы: <b>${esc(global.pauseMinuteOptions || '0,30,60,120')}</b>
-AI по умолчанию: <b>${reasoningLabel(global.replyReasoningEffort)} / ${Number(global.replyTemperature ?? 0.35).toFixed(2)}</b>
+Параметры модели по умолчанию: <b>${reasoningLabel(global.replyReasoningEffort)} / ${Number(global.replyTemperature ?? 0.35).toFixed(2)}</b>
 Режим ассистента: <b>${esc(REPLY_MODES[global.defaultReplyMode]?.label || 'Ассистент')}</b> · порог ${Number(global.defaultConfidenceThreshold ?? 55)}%
 Веб-поиск: <b>${global.webSearchEnabled ? 'включён' : 'выключен'}</b> · ${webProviderLabel(global.webSearchProvider)} · ${global.webSearchApiKey ? 'ключ задан' : 'ключа нет'}
 MCP-инструменты: <b>${global.mcpEnabled ? 'включены' : 'выключены'}</b>
@@ -537,8 +633,8 @@ MCP-инструменты: <b>${global.mcpEnabled ? 'включены' : 'вы�
     keyboard: [
       [btn('👥 Пользователи', 'users:0'), btn('🌐 Общие лимиты', 'adminlimits:menu')],
       [btn('⚙️ OpenCode', 'oc:menu'), btn('🧠 Пресеты контекста', 'adminctx:menu')],
-      [btn('⏸ Пресеты паузы', 'adminpause:menu'), btn('🎛 AI по умолчанию', 'adminai:menu')],
-      [btn('🧠 Ассистент по умолчанию', 'adminassist:menu')],
+      [btn('⏸ Пресеты паузы', 'adminpause:menu'), btn('🎛 Параметры модели', 'adminai:menu')],
+      [btn('🧠 Режим и инструменты', 'adminassist:menu')],
       [btn('🌐 Веб-поиск', 'adminweb:menu'), btn('🧰 MCP', 'adminmcp:menu')],
       [btn('▶️ Догнать паузы', 'admin:cron')],
       [btn('⬅️ К разделам', 'admin:home')],
@@ -549,7 +645,7 @@ MCP-инструменты: <b>${global.mcpEnabled ? 'включены' : 'вы�
 export function adminAssistantScreen({ global }) {
   const mode = REPLY_MODES[global.defaultReplyMode] || REPLY_MODES.assistant;
   return {
-    text: `<b>🧠 Ассистент по умолчанию</b>
+    text: `<b>🧠 Режим и инструменты по умолчанию</b>
 
 Режим ответов: <b>${esc(mode.label)}</b> · ${mode.short}
 Порог уверенности: <b>${Number(global.defaultConfidenceThreshold ?? 55)}%</b>
@@ -669,7 +765,7 @@ export function adminAiParamsScreen({ global }) {
   }
 
   return {
-    text: `<b>🎛 AI-параметры по умолчанию</b>
+    text: `<b>🎛 Параметры модели по умолчанию</b>
 
 Уровень размышлений: <b>${reasoningLabel(effort)}</b>
 Температура: <b>${temperature.toFixed(2)}</b>
@@ -1076,6 +1172,7 @@ export function opencodeScreen({ s, usage, usageError }) {
 Ключ: ${hasKey ? `✅ <code>${esc(s.opencodeApiKey.slice(0, 6))}…${esc(s.opencodeApiKey.slice(-4))}</code>` : '❌ не задан'}
 Модель: <code>${esc(s.opencodeModel || '—')}</code>
 Модель для голосовых: <code>${esc(s.voiceModel || APP.defaultVoiceModel)}</code>
+Модель для фото: <code>${esc(s.visionModel || APP.defaultVisionModel)}</code>
 Base URL: <code>${esc(s.opencodeBaseUrl || '—')}</code>
 ${usageLine ? `Лимиты: ${usageLine}` : ''}${usageError ? `\n\n⚠️ Не удалось получить лимиты: ${esc(clip(usageError, 240))}` : ''}${errorLine}
 
@@ -1086,6 +1183,7 @@ ${usageLine ? `Лимиты: ${usageLine}` : ''}${usageError ? `\n\n⚠️ Не 
         [btn('🔑 Изменить ключ', 'oc:key'), btn('🤖 Выбрать модель', 'oc:models:0')],
         [btn('🧪 Проверить связь', 'oc:test'), btn('📈 Лимиты', 'oc:usage')],
         [btn('🌐 Base URL', 'oc:base'), btn('🎙 Модель голоса', 'oc:voicemodels:0')],
+        [btn('🖼 Модель фото', 'oc:visionmodels:0')],
         [btn('🗑 Удалить ключ', 'oc:delete')],
         back('admin:global', '⬅️ К общим настройкам'),
       ]
@@ -1103,14 +1201,16 @@ export function modelsScreen({ models, page, current, recommended, error, mode =
   const totalPages = Math.max(1, Math.ceil(models.length / pageSize));
   const safePage = Math.min(Math.max(0, page), totalPages - 1);
   const slice = models.slice(safePage * pageSize, safePage * pageSize + pageSize);
-  const prefix = mode === 'voice' ? 'oc:setvoice' : 'oc:set';
-  const navPrefix = mode === 'voice' ? 'oc:voicemodels' : 'oc:models';
+  const isVoice = mode === 'voice';
+  const isVision = mode === 'vision';
+  const prefix = isVoice ? 'oc:setvoice' : isVision ? 'oc:setvision' : 'oc:set';
+  const navPrefix = isVoice ? 'oc:voicemodels' : isVision ? 'oc:visionmodels' : 'oc:models';
   const rows = slice.map((m) => {
     const price =
       m.input === null || m.output === null
         ? 'цена н/д'
         : `$${formatPrice(m.input)}/$${formatPrice(m.output)}`;
-    const flags = `${m.audio ? ' 🎙' : ''}${m.training ? ' ⚠️' : ''}${m.limitedRegions ? ' 🌍' : ''}`;
+    const flags = `${m.audio ? ' 🎙' : ''}${m.image ? ' 🖼' : ''}${m.training ? ' ⚠️' : ''}${m.limitedRegions ? ' 🌍' : ''}`;
     return [
       btn(
         `${m.id === current ? '✅ ' : m.id === recommended ? '⭐ ' : ''}${clip(m.name, 28)} · ${price}${flags}`,
@@ -1126,21 +1226,26 @@ export function modelsScreen({ models, page, current, recommended, error, mode =
     nav.push(btn('➡️', safePage < totalPages - 1 ? `${navPrefix}:${safePage + 1}` : 'noop'));
   }
   if (nav.length) rows.push(nav);
-  if (mode !== 'voice') {
+  if (!isVoice && !isVision) {
     rows.push([btn('⭐ Рекомендуемая', 'oc:recommend'), btn('✍️ Ввести ID', 'oc:manual')]);
   }
   rows.push([btn('🔄 Обновить', `${navPrefix}:${safePage}`), btn('⬅️ Назад', 'oc:menu')]);
 
-  const title = mode === 'voice' ? '🎙 Модель для голосовых' : '🤖 Модель OpenCode';
-  const hint =
-    mode === 'voice'
-      ? 'Показаны только модели с поддержкой аудиовхода. Голосовые Telegram — OGG/Opus.'
+  const title = isVoice
+    ? '🎙 Модель для голосовых'
+    : isVision
+      ? '🖼 Модель для фото'
+      : '🤖 Модель OpenCode';
+  const hint = isVoice
+    ? 'Показаны только модели с поддержкой аудиовхода. Голосовые Telegram — OGG/Opus.'
+    : isVision
+      ? 'Показаны только модели с поддержкой изображений и Chat Completions. Фото Telegram — JPEG.'
       : 'дешёвая и удобная для секретаря. Цены указаны за 1M токенов (вход/выход).';
   const text = `<b>${title}</b>
 
 Текущая: <code>${esc(current || '—')}</code>
-${mode === 'voice' ? `${hint}\n` : `Рекомендуемая: <code>${esc(recommended)}</code> — ${hint}\n`}
-${error ? `⚠️ ${esc(clip(error, 300))}\n\n` : ''}<i>Модели, которые обучаются на ваших данных, скрыты. 🎙 — поддерживает аудио, ⚠️ — может обучаться, 🌍 — ограничения по регионам.</i>`;
+${isVoice || isVision ? `${hint}\n` : `Рекомендуемая: <code>${esc(recommended)}</code> — ${hint}\n`}
+${error ? `⚠️ ${esc(clip(error, 300))}\n\n` : ''}<i>Модели, которые обучаются на ваших данных, скрыты. 🎙 — аудио, 🖼 — изображения, ⚠️ — может обучаться, 🌍 — ограничения по регионам.</i>`;
 
   return { text, keyboard: rows };
 }
