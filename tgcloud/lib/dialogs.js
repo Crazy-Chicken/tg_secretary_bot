@@ -8,6 +8,8 @@ import {
   summaries,
   reminders,
   userMemories,
+  tasks,
+  assistantMessages,
   userSettings as userSettingsTable,
 } from '../schema.js';
 import { APP } from './config.js';
@@ -558,6 +560,11 @@ export async function clearAllDialogData(appUserId = 0) {
   await db.delete(summaries).where(uid ? eq(summaries.appUserId, uid) : sql`1 = 1`).run();
   await db.delete(userMemories).where(uid ? eq(userMemories.appUserId, uid) : sql`1 = 1`).run();
   await db.delete(reminders).where(uid ? eq(reminders.appUserId, uid) : sql`1 = 1`).run();
+  await db.delete(tasks).where(uid ? eq(tasks.appUserId, uid) : sql`1 = 1`).run();
+  await db
+    .delete(assistantMessages)
+    .where(uid ? eq(assistantMessages.appUserId, uid) : sql`1 = 1`)
+    .run();
   await db
     .update(chats)
     .set({

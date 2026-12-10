@@ -74,9 +74,11 @@ Key lib modules:
 | `lib/mcp.js` | User MCP servers (Streamable HTTP), JSON-RPC/SSE, tools/list, tools/call, sessions and tool cache. |
 | `lib/mcp-agent.js` | Generic tool-calling loop between OpenCode, built-in Telegram tools and MCP tools. |
 | `lib/mcp-search.js` | Built-in keyless web search through Exa, Parallel and You.com MCP servers. |
-| `lib/assistant-tools.js` | Built-in Telegram tools: chat/message search, unread digest, stats, pause/resume, memory, reminders, calendar. |
+| `lib/assistant-tools.js` | Built-in Telegram tools: chat/message search, unread digest, stats, pause/resume, memory, reminders, tasks, calendar. |
+| `lib/owner-assistant.js` | Owner-only AI chat in the bot's private chat, with history and the full owner toolset. |
 | `lib/memory.js` | Long-term facts per user, prompt formatting and management. |
 | `lib/reminders.js` | User reminders, natural-time parsing, due processing and notifications. |
+| `lib/tasks.js` | Owner task list; a task with a due date also creates/cancels a reminder. |
 | `lib/calendar.js` | Read-only Google Calendar ICS fetch/parse and upcoming-event formatting. |
 | `lib/mcp-presets.js` | Curated MCP templates (Google Workspace, Exa, Notion, GitHub). |
 | `lib/voice.js` | Download Telegram voice notes and transcribe them with an audio-capable OpenCode model. |
@@ -127,8 +129,20 @@ Business-specific rules that bite:
   reminders; they must never touch another user's chats/messages. MCP tools are
   merged into the same loop when `settings.mcpEnabled` is true. The loop is
   bounded (5 rounds, 4 calls per round) and tool results are untrusted data.
+- **Owner/business separation:** owner-only tools (chat list/search, unread
+  digest, stats, pause/resume, memory, reminders, tasks, calendar) must never
+  be exposed in a business reply to a customer. `reply-runner` calls
+  `getAssistantToolset({ context: 'business' })`, which returns no built-ins;
+  MCP in customer replies requires `user_settings.business_mcp_enabled`, and
+  memory requires `business_memory_enabled`. Both default to false. The full
+  toolset is available only in the owner assistant chat
+  (`rg 'owner_assistant'` in `handlers/message.js`), started by `/assistant`
+  or the **🤖 Ассистент** button. Its history is `assistant_messages`; it
+  checks the user budget and records `ai_runs.kind = 'assistant'`.
 - Memory is loaded into the reply prompt (`user_memories`, last 25 rows) only
-  when `assistantMemoryEnabled`. Reminders are processed by
+  when `assistantMemoryEnabled`. Tasks live in `tasks`; a due task creates a
+  reminder (`reminder_id`) and completing/cancelling the task cancels it.
+  Reminders are processed by
   `catchUpExpiredPauses` on `/cron`, independent of `autoRetryExpired`; they
   send to the owner's bot chat and are marked `sent`. Google Calendar is
   read-only ICS (`calendar_ics_url`), validated as HTTPS/public and never
@@ -207,8 +221,9 @@ Business-specific rules that bite:
   setting, and the global user-MCP switch). Personal
   style/schedule/notifications/retention, chosen context depth, AI-parameter
   overrides, reply mode/categories/confidence, assistant name, memory,
-  reminders, calendar ICS URL and the nullable web-search preference live in
-  `user_settings`; per-chat reply mode is `chats.reply_mode`. Use
+  reminders, tasks, calendar ICS URL, business-MCP/memory opt-ins and the
+  nullable web-search preference live in `user_settings`; per-chat reply mode
+  is `chats.reply_mode`. Use
   `getGlobalSettings` for admin/OpenCode and `getUserSettings` /
   `effectiveSettings` for personal screens and business replies.
   `effectiveSettings` uses personal context/reasoning/temperature when set,
@@ -225,7 +240,8 @@ Business-specific rules that bite:
   **🛠 Общие настройки → 🌐 Веб-поиск** (`adminweb:*`). Users choose context
   (`ctx:*`), AI overrides (`uaip:*`) and web search (`web:toggle`).
 - Data isolation is by `app_user_id` on `connections`, `chats`, `messages`,
-  `ai_runs`, `summaries`, `user_memories`, and `reminders`. Ordinary users may
+  `ai_runs`, `summaries`, `user_memories`, `reminders`, `tasks`, and
+  `assistant_messages`. Ordinary users may
   only access rows matching their `users.id`; admins may inspect any user.
   Never add an unscoped list/stat query for a user-facing screen. Built-in
   tools must resolve every chat/message by both id and `app_user_id`.

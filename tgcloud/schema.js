@@ -140,6 +140,10 @@ export const userSettings = table('user_settings', {
   telegramToolsEnabled: boolean('telegram_tools_enabled').default(true),
   calendarIcsUrl: text('calendar_ics_url').default(''),
   calendarDaysAhead: integer('calendar_days_ahead').default(14),
+  // Owner tools and memory can leak other chats if exposed to customers.
+  // They stay off in business replies unless the owner explicitly opts in.
+  businessMcpEnabled: boolean('business_mcp_enabled').default(false),
+  businessMemoryEnabled: boolean('business_memory_enabled').default(false),
 
   tone: text('tone').default('friendly'),
   language: text('language').default('auto'),
@@ -339,6 +343,34 @@ export const userMemories = table('user_memories', {
   updatedAt: integer('updated_at').default(sql`(unixepoch())`),
 }, (t) => ({
   userIdx: index('idx_memories_user').on(t.appUserId),
+}));
+
+// Owner <-> personal assistant chat in the bot's private chat. Separate from
+// business replies so owner-only tools never leak into customer conversations.
+export const assistantMessages = table('assistant_messages', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  appUserId: integer('app_user_id').default(0),
+  role: text('role').notNull(), // user | assistant
+  content: text('content').notNull(),
+  createdAt: integer('created_at').default(sql`(unixepoch())`),
+}, (t) => ({
+  userIdx: index('idx_assistant_messages_user').on(t.appUserId, t.id),
+}));
+
+// Lightweight owner task list. A task with dueAt also creates a reminder.
+export const tasks = table('tasks', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  appUserId: integer('app_user_id').default(0),
+  chatId: integer('chat_id').default(0),
+  text: text('text').notNull(),
+  dueAt: integer('due_at').default(0),
+  priority: text('priority').default('normal'), // low | normal | high
+  status: text('status').default('open'), // open | done | cancelled
+  reminderId: integer('reminder_id').default(0),
+  createdAt: integer('created_at').default(sql`(unixepoch())`),
+  completedAt: integer('completed_at').default(0),
+}, (t) => ({
+  userStatusIdx: index('idx_tasks_user_status').on(t.appUserId, t.status),
 }));
 
 // Reminders and follow-ups. The external /cron processes due rows.

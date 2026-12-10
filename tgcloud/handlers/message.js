@@ -11,6 +11,8 @@ import { clearAdminState, getAdminState, setAdminState } from '../lib/adminstate
 import { catchUpExpiredPauses } from '../lib/catchup.js';
 import { addMemory } from '../lib/memory.js';
 import { createReminder, parseReminderInput } from '../lib/reminders.js';
+import { createTask } from '../lib/tasks.js';
+import { runOwnerAssistant } from '../lib/owner-assistant.js';
 import { validateCalendarUrl } from '../lib/calendar.js';
 import * as D from '../lib/dialogs.js';
 import * as F from '../lib/flows.js';
@@ -78,11 +80,14 @@ function cmdList(user) {
 /summary — сводка
 /chats — диалоги
 /ask &lt;вопрос&gt; — вопрос по переписке
+/assistant — чат с личным ассистентом
 /mode — режим ответов и эскалация
 /tools — инструменты, память, календарь
 /memory — память ассистента
 /remind &lt;когда&gt; &lt;текст&gt; — напоминание
 /reminders — список напоминаний
+/tasks — задачи
+/task &lt;текст&gt; — добавить задачу
 /ai on|off — включить или выключить AI
 /limits — ${admin ? 'общие лимиты' : 'мои лимиты'}
 /reply &lt;id&gt; &lt;текст&gt; — ответить в чат
@@ -373,6 +378,62 @@ async function handleState({
       await clearAdminState(userId);
       await sendHint(adminChatId, `✅ Ключ ${esc(provider)} сохранён. Пользователи могут включать веб-поиск в своих настройках.`);
       await F.sendAdminWebSearchScreen({ adminChatId, user });
+      return;
+    }
+
+    case 'owner_assistant': {
+      const settings = await effectiveSettings(user.id);
+      try {
+        await api.sendChatAction({ chat_id: adminChatId, action: 'typing' });
+      } catch {
+        // Cosmetic.
+      }
+      const result = await runOwnerAssistant({
+        user,
+        settings,
+        global: globalSettings,
+        text,
+      });
+      if (result.ok) {
+        await api.sendMessage({
+          chat_id: adminChatId,
+          text: result.text,
+          link_preview_options: { is_disabled: true },
+          reply_markup: {
+            inline_keyboard: [[
+              { text: '🧹 Очистить', callback_data: 'assistant:clear' },
+              { text: '🏠 Выйти', callback_data: 'assistant:exit' },
+            ]],
+          },
+        });
+      } else {
+        const why = {
+          ai_off: 'AI выключен в настройках.',
+          no_key: 'OpenCode не настроен администратором.',
+          limit: result.text || 'Достигнут лимит AI-запросов.',
+          ai_error: 'Не удалось получить ответ от OpenCode.',
+          empty_response: 'Модель вернула пустой ответ. Попробуйте переформулировать.',
+        }[result.reason] || 'Не удалось выполнить запрос.';
+        await sendHint(adminChatId, `⚠️ ${esc(why)}`);
+      }
+      return;
+    }
+
+    case 'await_task_text': {
+      const parsed = parseReminderInput(text, userSettings.timezone);
+      const taskText = parsed?.text || String(text || '').trim();
+      if (taskText.length < 2) {
+        await sendHint(adminChatId, '⚠️ Слишком коротко. Отправьте задачу ещё раз или /cancel.');
+        return;
+      }
+      await createTask(user.id, {
+        text: taskText,
+        dueAt: parsed?.dueAt || 0,
+        priority: 'normal',
+      });
+      await clearAdminState(userId);
+      await sendHint(adminChatId, '✅ Задача создана.');
+      await F.sendTasksScreen({ adminChatId, user });
       return;
     }
 
@@ -709,6 +770,15 @@ export default async function (message) {
     return;
   }
 
+  if (cmd === '/assistant') {
+    await setAdminState(userId, 'owner_assistant', {});
+    await sendHint(
+      adminChatId,
+      '🤖 <b>Ассистент на связи</b>\n\nНапишите запрос обычным сообщением. Я вижу чаты, сообщения, статистику, память, напоминания, задачи, календарь и MCP.\n\n/menu — выйти в панель.',
+    );
+    return;
+  }
+
   if (cmd === '/mode') {
     await F.sendAssistantModeScreen({ adminChatId, user });
     return;
@@ -726,6 +796,31 @@ export default async function (message) {
 
   if (cmd === '/reminders') {
     await F.sendRemindersScreen({ adminChatId, user });
+    return;
+  }
+
+  if (cmd === '/tasks') {
+    await F.sendTasksScreen({ adminChatId, user });
+    return;
+  }
+
+  if (cmd === '/task') {
+    if (!args) {
+      await setAdminState(userId, 'await_task_text', {});
+      await sendHint(
+        adminChatId,
+        '☑️ Отправьте задачу. Можно со сроком: <code>позвонить маме 2026-12-11 18:00</code> или <code>через 2 часа проверить почту</code>.',
+      );
+      return;
+    }
+    const parsed = parseReminderInput(args, userSettings.timezone);
+    await createTask(user.id, {
+      text: parsed?.text || args,
+      dueAt: parsed?.dueAt || 0,
+      priority: 'normal',
+    });
+    await sendHint(adminChatId, '✅ Задача создана.');
+    await F.sendTasksScreen({ adminChatId, user });
     return;
   }
 

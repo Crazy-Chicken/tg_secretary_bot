@@ -50,6 +50,8 @@ import {
 } from '../lib/mcp.js';
 import { clearMemories } from '../lib/memory.js';
 import { cancelReminder } from '../lib/reminders.js';
+import { cancelTask, completeTask } from '../lib/tasks.js';
+import { clearAssistantHistory } from '../lib/owner-assistant.js';
 import { getMcpTemplate } from '../lib/mcp-presets.js';
 
 async function answer(queryId, text = '', showAlert = false) {
@@ -276,7 +278,8 @@ async function route({ data, adminChatId, messageId, userId, user }) {
   }
 
   if (root === 'tools') {
-    if (parts[1] === 'toggle') {
+    const action = parts[1] || 'menu';
+    if (action === 'toggle') {
       const global = await getGlobalSettings();
       if (!(global.assistantToolsEnabled ?? true)) {
         await sendHint(adminChatId, '⚠️ Встроенные инструменты выключены администратором.');
@@ -287,7 +290,77 @@ async function route({ data, adminChatId, messageId, userId, user }) {
         telegramToolsEnabled: !personal.telegramToolsEnabled,
       });
     }
+    if (action === 'bizmcp') {
+      const personal = await getUserSettings(user.id);
+      await updateUserSettings(user.id, {
+        businessMcpEnabled: !personal.businessMcpEnabled,
+      });
+      await sendHint(
+        adminChatId,
+        personal.businessMcpEnabled
+          ? 'MCP в ответах клиентам выключен.'
+          : '⚠️ MCP в ответах клиентам включён. Собеседник может попросить AI вызвать инструмент — используйте только доверенные серверы.',
+      );
+    }
+    if (action === 'bizmemory') {
+      const personal = await getUserSettings(user.id);
+      await updateUserSettings(user.id, {
+        businessMemoryEnabled: !personal.businessMemoryEnabled,
+      });
+      await sendHint(
+        adminChatId,
+        personal.businessMemoryEnabled
+          ? 'Память в ответах клиентам выключена.'
+          : '⚠️ Память в ответах клиентам включена. AI сможет использовать сохранённые факты в переписке с клиентами.',
+      );
+    }
     await F.sendAssistantToolsScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
+  if (root === 'assistant') {
+    const action = parts[1] || 'chat';
+    if (action === 'chat') {
+      await setAdminState(userId, 'owner_assistant', {});
+      await promptText(
+        adminChatId,
+        '🤖 <b>Ассистент на связи</b>\n\nНапишите запрос обычным сообщением. Я вижу чаты, сообщения, статистику, память, напоминания, задачи, календарь и MCP.\n\nНапример: «что у меня в непрочитанном?», «напомни через час позвонить маме», «найди в переписке адрес офиса».\n\n/menu — выйти и вернуться в панель.',
+        'main',
+        '🏠 Выйти',
+      );
+      return;
+    }
+    if (action === 'exit') {
+      await clearAdminState(userId);
+      await F.sendMainScreen({ adminChatId, messageId, edit, user });
+      return;
+    }
+    if (action === 'clear') {
+      await clearAssistantHistory(user.id);
+      await setAdminState(userId, 'owner_assistant', {});
+      await sendHint(adminChatId, '🧹 История диалога с ассистентом очищена. Продолжайте писать.');
+      return;
+    }
+  }
+
+  if (root === 'tasks') {
+    const action = parts[1] || 'menu';
+    if (action === 'add') {
+      await setAdminState(userId, 'await_task_text', {});
+      await promptText(
+        adminChatId,
+        '<b>☑️ Новая задача</b>\n\nОтправьте задачу. Можно с сроком: <code>позвонить маме 2026-12-11 18:00</code> или <code>через 2 часа проверить почту</code>.\n\n/cancel — отмена.',
+        'tasks:menu',
+      );
+      return;
+    }
+    if (action === 'done') {
+      await completeTask(Number(parts[2] || 0), user.id);
+    }
+    if (action === 'del') {
+      await cancelTask(Number(parts[2] || 0), user.id);
+    }
+    await F.sendTasksScreen({ adminChatId, messageId, edit, user });
     return;
   }
 

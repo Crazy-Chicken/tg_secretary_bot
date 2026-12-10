@@ -1,6 +1,6 @@
 import { db } from 'sdk';
 import { and, desc, eq, like, or } from 'sdk/db';
-import { chats, messages, reminders, userMemories } from '../schema.js';
+import { chats, messages, reminders, tasks, userMemories } from '../schema.js';
 import { getMcpToolset } from './mcp.js';
 import { listChats, statsChat, statsGlobal, updateChat } from './dialogs.js';
 import { formatCalendarEvents, upcomingEvents } from './calendar.js';
@@ -17,6 +17,13 @@ import {
   formatReminder,
   listReminders,
 } from './reminders.js';
+import {
+  cancelTask,
+  completeTask,
+  createTask,
+  formatTask,
+  listTasks,
+} from './tasks.js';
 import { clip, esc, fmtDateTime, fmtRelative, nowSec } from './util.js';
 
 const MAX_TOOLS = 32;
@@ -496,6 +503,82 @@ function buildBuiltins({ user, chat, settings }) {
     );
   }
 
+  add(
+    fn(
+      'telegram_task_add',
+      'Создать задачу владельцу. Если указать срок, дополнительно создаётся напоминание.',
+      {
+        text: { type: 'string', description: 'Что нужно сделать.' },
+        due_at: { type: 'string', description: 'Необязательный срок в ISO 8601.' },
+        in_minutes: { type: 'integer', description: 'Необязательный срок через N минут.' },
+        priority: {
+          type: 'string',
+          enum: ['low', 'normal', 'high'],
+          description: 'Приоритет задачи.',
+        },
+        chat_id: { type: 'integer', description: 'Необязательный ID связанного чата.' },
+      },
+    ),
+    async (args) => {
+      const dueAt = dueAtFromArgs(args);
+      const task = await createTask(uid, {
+        text: args?.text,
+        dueAt,
+        priority: args?.priority || 'normal',
+        chatId: args?.chat_id || currentChatId,
+      });
+      return task
+        ? `Задача #${task.id} создана${dueAt ? ` на ${fmtDateTime(dueAt, timezone)}` : ''}: ${task.text}`
+        : 'Не удалось создать задачу.';
+    },
+  );
+
+  add(
+    fn(
+      'telegram_task_list',
+      'Показать задачи владельца.',
+      {
+        include_done: { type: 'boolean', description: 'Показать выполненные и отменённые.' },
+      },
+    ),
+    async (args) => {
+      const rows = await listTasks(uid, {
+        includeDone: Boolean(args?.include_done),
+        limit: 50,
+      });
+      if (!rows.length) return 'Задач нет.';
+      return textResult(rows.map((t) => formatTask(t, timezone)).join('\n\n'));
+    },
+  );
+
+  add(
+    fn(
+      'telegram_task_complete',
+      'Отметить задачу выполненной по ID.',
+      {
+        id: { type: 'integer', description: 'ID задачи.' },
+      },
+    ),
+    async (args) => {
+      const ok = await completeTask(args?.id, uid);
+      return ok ? `Задача #${args.id} выполнена.` : 'Задача не найдена.';
+    },
+  );
+
+  add(
+    fn(
+      'telegram_task_cancel',
+      'Отменить задачу по ID.',
+      {
+        id: { type: 'integer', description: 'ID задачи.' },
+      },
+    ),
+    async (args) => {
+      const ok = await cancelTask(args?.id, uid);
+      return ok ? `Задача #${args.id} отменена.` : 'Задача не найдена.';
+    },
+  );
+
   if (settings.calendarIcsUrl) {
     add(
       fn(
@@ -549,13 +632,24 @@ function buildBuiltins({ user, chat, settings }) {
   return { tools, byName };
 }
 
-export async function getAssistantToolset({ user, chat, settings }) {
-  const builtins = settings?.assistantToolsEnabled
-    ? buildBuiltins({ user, chat, settings })
-    : { tools: [], byName: {} };
+export async function getAssistantToolset({
+  user,
+  chat,
+  settings,
+  context = 'owner',
+}) {
+  // Owner-only tools can read every chat, memory and calendar event. Never
+  // expose them in a business reply to an arbitrary customer. Business replies
+  // get MCP only when the owner explicitly opts in.
+  const business = context === 'business';
+  const builtins =
+    !business && settings?.assistantToolsEnabled
+      ? buildBuiltins({ user, chat, settings })
+      : { tools: [], byName: {} };
 
   let mcp = { tools: [], byName: {} };
-  if (settings?.mcpEnabled) {
+  const mcpAllowed = business ? settings?.businessMcpEnabled : settings?.mcpEnabled;
+  if (mcpAllowed) {
     try {
       mcp = await getMcpToolset(user.id);
     } catch {
@@ -588,9 +682,10 @@ export async function getMemoryContext(userId, settings) {
 
 export async function countAssistantData(userId) {
   const uid = Number(userId || 0);
-  const [memoryCount, reminderCount] = await Promise.all([
+  const [memoryCount, reminderCount, taskCount] = await Promise.all([
     db.$count(userMemories, uid ? eq(userMemories.appUserId, uid) : undefined),
     db.$count(reminders, uid ? eq(reminders.appUserId, uid) : undefined),
+    db.$count(tasks, uid ? and(eq(tasks.appUserId, uid), eq(tasks.status, 'open')) : undefined),
   ]);
-  return { memories: memoryCount, reminders: reminderCount };
+  return { memories: memoryCount, reminders: reminderCount, tasks: taskCount };
 }

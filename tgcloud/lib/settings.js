@@ -163,6 +163,8 @@ function personalDefaults(global) {
     telegramToolsEnabled: true,
     calendarIcsUrl: '',
     calendarDaysAhead: 14,
+    businessMcpEnabled: false,
+    businessMemoryEnabled: false,
     tone: global.tone || 'friendly',
     language: global.language || 'auto',
     replyLength: global.replyLength || 'medium',
@@ -281,6 +283,8 @@ export async function effectiveSettings(userId) {
     confidenceThreshold: Number(
       personal.confidenceThreshold ?? global.defaultConfidenceThreshold ?? 55,
     ),
+    businessMcpEnabled: Boolean(personal.businessMcpEnabled),
+    businessMemoryEnabled: Boolean(personal.businessMemoryEnabled),
     maxContextMessages: Number(
       personal.maxContextMessages ?? global.maxContextMessages ?? APP.maxContextMessages,
     ),

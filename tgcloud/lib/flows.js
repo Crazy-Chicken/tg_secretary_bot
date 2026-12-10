@@ -16,6 +16,7 @@ import { countAssistantData } from './assistant-tools.js';
 import { formatCalendarEvents, upcomingEvents } from './calendar.js';
 import { listMemories } from './memory.js';
 import { listReminders } from './reminders.js';
+import { listTasks } from './tasks.js';
 import { MCP_TEMPLATES } from './mcp-presets.js';
 import { showScreen } from './screens.js';
 import * as ui from './ui.js';
@@ -189,6 +190,19 @@ export async function sendRemindersScreen({ adminChatId, messageId, edit = false
     chatId: adminChatId,
     messageId,
     screen: ui.remindersScreen({ s, rows, timezone: s.timezone }),
+    edit,
+  });
+}
+
+export async function sendTasksScreen({ adminChatId, messageId, edit = false, user }) {
+  const [s, rows] = await Promise.all([
+    effectiveSettings(user.id),
+    listTasks(user.id, { includeDone: true, limit: 50 }),
+  ]);
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.tasksScreen({ s, rows, timezone: s.timezone }),
     edit,
   });
 }

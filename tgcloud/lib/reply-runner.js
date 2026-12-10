@@ -238,17 +238,24 @@ export async function runUnansweredBatch({
     return { ok: false, reason: 'media', incoming: last, user };
   }
 
-  // Built-in Telegram tools and optional MCP tools share one tool-calling loop.
-  // The assistant can search the owner's chats, create reminders, read the
-  // calendar and use long-term memory before producing its JSON reply.
+  // Business replies must not expose owner-only tools (all chats, memory,
+  // reminders, calendar). MCP is included only if the owner explicitly opted
+  // in; otherwise the AI sees no tools beyond normal prompt context/web search.
   const replyMode = chat.replyMode || settings.replyMode || 'assistant';
   let toolset = { tools: [], byName: {} };
   try {
-    toolset = await getAssistantToolset({ user, chat, settings });
+    toolset = await getAssistantToolset({
+      user,
+      chat,
+      settings,
+      context: 'business',
+    });
   } catch (e) {
-    console.warn('failed to load assistant tools', e?.message || e);
+    console.warn('failed to load business tools', e?.message || e);
   }
-  const memories = await getMemoryContext(user.id, settings);
+  const memories = settings.businessMemoryEnabled
+    ? await getMemoryContext(user.id, settings)
+    : '';
 
   let result;
   try {

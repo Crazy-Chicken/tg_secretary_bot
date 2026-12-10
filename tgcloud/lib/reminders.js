@@ -77,6 +77,42 @@ export function parseReminderInput(text, timezone = 'Europe/Moscow') {
     };
   }
 
+  // Date at the end: "позвонить маме 2026-12-11 18:00".
+  const absoluteEnd = raw.match(
+    /^(.+?)\s+(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})$/,
+  );
+  if (absoluteEnd) {
+    return {
+      dueAt: zonedToEpoch(
+        Number(absoluteEnd[2]),
+        Number(absoluteEnd[3]),
+        Number(absoluteEnd[4]),
+        Number(absoluteEnd[5]),
+        Number(absoluteEnd[6]),
+        timezone,
+      ),
+      text: absoluteEnd[1].trim(),
+    };
+  }
+
+  // Relative at the end: "проверить почту через 2 часа".
+  const relativeEnd = raw.match(
+    /^(.+?)\s+через\s+(\d+)\s*(мин(?:ут[а-я]*)?|м|час(?:а|ов)?|ч|день|дня|дней|дн)$/i,
+  );
+  if (relativeEnd) {
+    const amount = Number(relativeEnd[2]);
+    const unit = relativeEnd[3].toLowerCase();
+    const multiplier = unit.startsWith('мин') || unit === 'м'
+      ? 60
+      : unit.startsWith('час') || unit === 'ч'
+        ? 3600
+        : 86400;
+    return {
+      dueAt: nowSec() + amount * multiplier,
+      text: relativeEnd[1].trim(),
+    };
+  }
+
   return null;
 }
 

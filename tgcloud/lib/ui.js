@@ -118,6 +118,7 @@ ${admin ? `Модель: <code>${esc(s.opencodeModel || '—')}</code>\nOpenCode
     [btn(s.aiEnabled ? '⏸ Выключить AI' : '▶️ Включить AI', 'ai:toggle'), btn('📊 Статистика', 'stats:24h')],
     [btn(`💬 Чаты${waiting ? ` (${waiting})` : ''}`, 'chats:0'), btn('📝 Сводка', 'sum:menu')],
     [btn(`🎛 Режим: ${mode.label}`, 'mode:menu'), btn('🧰 Инструменты', 'tools:menu')],
+    [btn('🤖 Ассистент', 'assistant:chat'), btn('☑️ Задачи', 'tasks:menu')],
     [btn('✍️ Стиль ответов', 'style:menu'), btn('🕐 Расписание', 'work:menu')],
     [btn(`🧠 Контекст: ${num(s.maxContextMessages)}`, 'ctx:menu'), btn('🎛 AI-параметры', 'uaip:menu')],
     [btn(`🌐 Веб-поиск: ${s.webSearchEnabled ? (global?.webSearchApiKey ? 'вкл' : 'вкл, нет ключа') : 'выкл'}`, 'web:toggle'), btn('🧰 MCP', 'mcp:menu')],
@@ -232,14 +233,21 @@ export function assistantToolsScreen({ s, counts = {}, calendarSet = false, glob
 Встроенные Telegram-инструменты: <b>${s.assistantToolsEnabled ? 'включены' : 'выключены'}</b>
 Память: <b>${s.assistantMemoryEnabled ? 'включена' : 'выключена'}</b> · записей: <b>${num(counts.memories || 0)}</b>
 Напоминания: <b>${s.assistantRemindersEnabled ? 'включены' : 'выключены'}</b> · записей: <b>${num(counts.reminders || 0)}</b>
+Задачи: <b>${num(counts.tasks || 0)}</b> открытых
 Google Calendar: <b>${calendarSet ? 'подключён' : 'не подключён'}</b>
 Пользовательские MCP: <b>${global?.mcpEnabled ? 'доступны' : 'выключены администратором'}</b>
 
-<i>Инструменты дают AI доступ к вашим чатам, сообщениям, статистике, памяти, напоминаниям и календарю, чтобы он отвечал по реальным данным, а не выдумывал. Память и напоминания можно отключить.</i>`,
+<b>В ответах клиентам</b> (по умолчанию выключено)
+MCP в бизнес-чатах: <b>${s.businessMcpEnabled ? 'включён' : 'выключен'}</b>
+Память в бизнес-чатах: <b>${s.businessMemoryEnabled ? 'включена' : 'выключена'}</b>
+
+<i>Инструменты дают AI доступ к вашим чатам, сообщениям, статистике, памяти, напоминаниям, задачам и календарю. В ответах клиентам эти данные по умолчанию скрыты, чтобы собеседник не мог через промпт-инъекцию попросить AI показать чужие чаты. MCP и память в бизнес-чатах включайте только для доверенных сценариев.</i>`,
     keyboard: [
       [btn(`Встроенные инструменты: ${s.assistantToolsEnabled ? 'вкл' : 'выкл'}`, 'tools:toggle')],
       [btn(`🧠 Память: ${s.assistantMemoryEnabled ? 'вкл' : 'выкл'}`, 'memory:menu'), btn(`⏰ Напоминания: ${s.assistantRemindersEnabled ? 'вкл' : 'выкл'}`, 'reminders:menu')],
-      [btn('📅 Google Calendar', 'calendar:menu'), btn('🧰 MCP и шаблоны', 'mcp:menu')],
+      [btn(`☑️ Задачи`, 'tasks:menu'), btn('📅 Google Calendar', 'calendar:menu')],
+      [btn(`MCP клиентам: ${s.businessMcpEnabled ? 'вкл' : 'выкл'}`, 'tools:bizmcp'), btn(`Память клиентам: ${s.businessMemoryEnabled ? 'вкл' : 'выкл'}`, 'tools:bizmemory')],
+      [btn('🧰 MCP и шаблоны', 'mcp:menu')],
       back('main'),
     ],
   };
@@ -282,6 +290,43 @@ ${lines}
     keyboard: [
       [btn(`Память: ${s.assistantMemoryEnabled ? 'вкл' : 'выкл'}`, 'memory:toggle')],
       [btn('➕ Добавить факт', 'memory:add'), btn('🧹 Очистить память', 'memory:clear')],
+      back('tools:menu'),
+    ],
+  };
+}
+
+export function tasksScreen({ s, rows = [], timezone = 'Europe/Moscow' }) {
+  const open = rows.filter((r) => r.status === 'open');
+  const done = rows.filter((r) => r.status !== 'open');
+  const lines = rows.length
+    ? rows
+        .slice(0, 25)
+        .map((r) => {
+          const icon = r.status === 'done' ? '✅' : r.status === 'cancelled' ? '⛔' : '☐';
+          const priority = r.priority === 'high' ? ' 🔥' : '';
+          const due = r.dueAt ? ` · ${esc(fmtDateTime(r.dueAt, timezone))}` : '';
+          return `${icon} #${r.id}${priority}${due}\n${esc(clip(r.text, 300))}`;
+        })
+        .join('\n\n')
+    : '<i>Задач нет.</i>';
+  const doneRows = open
+    .slice(0, 8)
+    .map((r) => [btn(`✅ Выполнить #${r.id}: ${shortName(r.text, 24)}`, `tasks:done:${r.id}`)]);
+  const cancelRows = open
+    .slice(0, 8)
+    .map((r) => [btn(`❌ Отменить #${r.id}: ${shortName(r.text, 24)}`, `tasks:del:${r.id}`)]);
+  return {
+    text: `<b>☑️ Задачи</b>
+
+Открытых: <b>${num(open.length)}</b> · выполнено/отменено: <b>${num(done.length)}</b>
+
+${lines}
+
+<i>Задачи можно создавать голосом или текстом: «добавь задачу позвонить маме до пятницы». Если указать срок, придёт напоминание.</i>`,
+    keyboard: [
+      [btn('➕ Добавить задачу', 'tasks:add')],
+      ...doneRows,
+      ...cancelRows,
       back('tools:menu'),
     ],
   };
@@ -1256,7 +1301,7 @@ export function dataScreen({ s, counts }) {
 Хранить историю сообщений: <b>${retentionLabel}</b>
 Чатов: <b>${num(counts.chatsCount)}</b> · Сообщений: <b>${num(counts.messagesCount)}</b>
 Сохранённых сводок: <b>${num(counts.summariesCount)}</b>
-Память: <b>${num(counts.memories)}</b> · Напоминания: <b>${num(counts.reminders)}</b>
+Память: <b>${num(counts.memories)}</b> · Напоминания: <b>${num(counts.reminders)}</b> · Задачи: <b>${num(counts.tasks)}</b>
 AI-вызовов за 24 часа: <b>${num(counts.aiCalls24h)}</b>
 
 <i>Бот хранит только те сообщения, которые получил после подключения. Старые диалоги Telegram не отдаёт. Настройка хранения применяется автоматически.</i>`,
@@ -1296,8 +1341,8 @@ export function helpScreen({ admin = false, backTo = 'main' } = {}) {
 <b>Что умеет</b>
 • Отвечать в личных чатах от вашего имени в выбранных чатах.
 • Работать в режимах «Ассистент», «Секретарь» и «Наблюдатель», а также по своим категориям эскалации.
-• Отвечать на вопросы и задачи, искать по вашим чатам и сообщениям, показывать непрочитанное и статистику.
-• Помнить факты, создавать напоминания и читать Google Calendar.
+• В приватном чате бота: искать по чатам и сообщениям, показывать непрочитанное и статистику, ставить паузы, вести память, задачи и напоминания, читать Google Calendar и вызывать MCP.
+• Помнить факты, создавать напоминания и задачи, читать Google Calendar.
 • Держать стиль, язык, длину и подпись.
 • Учитывать инструкции и базу знаний.
 • Замолкать, когда вы отвечаете вручную.
@@ -1310,11 +1355,14 @@ export function helpScreen({ admin = false, backTo = 'main' } = {}) {
 /summary — сводка
 /chats — диалоги
 /ask &lt;вопрос&gt; — вопрос по переписке
+/assistant — чат с личным ассистентом
 /mode — режим ответов и эскалация
 /tools — инструменты, память, календарь
 /memory — память ассистента
 /remind &lt;когда&gt; &lt;текст&gt; — напоминание
 /reminders — список напоминаний
+/tasks — задачи
+/task &lt;текст&gt; — добавить задачу
 /ai on|off — включить/выключить AI
 /limits — ${admin ? 'общие лимиты' : 'мои лимиты'}
 /reply &lt;id&gt; &lt;текст&gt; — ответить в чат
