@@ -6,6 +6,7 @@ import {
   updateChat,
 } from './dialogs.js';
 import { clip, nowSec } from './util.js';
+import { markdownForTelegram } from './markdown.js';
 
 export async function sendBusinessText({
   connection,
@@ -29,10 +30,12 @@ export async function sendBusinessText({
   const body = clip(text, 4000);
   if (!body) throw new Error('Пустой текст ответа.');
 
+  const rendered = kind === 'ai' ? markdownForTelegram(body) : { text: body };
   const sent = await api.sendMessage({
     chat_id: chat.tgChatId,
     business_connection_id: connection.id,
-    text: body,
+    text: rendered.text,
+    ...(rendered.parse_mode ? { parse_mode: rendered.parse_mode } : {}),
     link_preview_options: { is_disabled: true },
   });
 

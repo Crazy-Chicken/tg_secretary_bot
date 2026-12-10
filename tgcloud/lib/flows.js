@@ -14,6 +14,7 @@ import { retryUnread } from './retry.js';
 import { getMcpServer, listMcpServers } from './mcp.js';
 import { countAssistantData } from './assistant-tools.js';
 import { countAssistantHistory } from './owner-assistant.js';
+import { markdownForTelegram } from './markdown.js';
 import { formatCalendarEvents, upcomingEvents } from './calendar.js';
 import { listMemories } from './memory.js';
 import { listReminders } from './reminders.js';
@@ -1036,9 +1037,15 @@ export async function runSummary({ adminChatId, user, scope = 'global', chatId =
       scope === 'chat'
         ? `📝 <b>Сводка по чату</b>\n<i>${esc(chatRow.title || 'Без имени')} · ${esc(res.periodLabel)}</i>`
         : `📝 <b>Сводка по диалогам</b>\n<i>${esc(res.periodLabel)}</i>`;
+    const rendered = res.empty ? null : markdownForTelegram(res.text, 3200);
+    const summaryBody = res.empty
+      ? ''
+      : rendered.parse_mode
+        ? rendered.text
+        : esc(res.text);
     const body = res.empty
       ? `За ${esc(res.periodLabel)} сообщений нет.`
-      : `${header}\n<i>${res.chatsCount} чатов · ${res.messagesCount} сообщений</i>\n\n${esc(res.text)}`;
+      : `${header}\n<i>${res.chatsCount} чатов · ${res.messagesCount} сообщений</i>\n\n${summaryBody}`;
     const keyboard =
       scope === 'chat'
         ? [
@@ -1202,10 +1209,12 @@ export async function runAsk({ adminChatId, user, question }) {
   });
   try {
     const res = await askAboutDialogs({ appUserId: user.id, settings: s, question });
+    const rendered = markdownForTelegram(res.text, 3000);
+    const answer = rendered.parse_mode ? rendered.text : esc(clip(res.text, 3000));
     await api.editMessageText({
       chat_id: adminChatId,
       message_id: placeholder.message_id,
-      text: `❓ <b>Ответ по переписке</b>\n\n${esc(clip(res.text, 3300))}`,
+      text: `❓ <b>Ответ по переписке</b>\n\n${answer}`,
       parse_mode: 'HTML',
       link_preview_options: { is_disabled: true },
       reply_markup: {

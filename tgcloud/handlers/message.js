@@ -19,6 +19,7 @@ import {
 } from '../lib/owner-assistant.js';
 import { readDocument } from '../lib/documents.js';
 import { describeImage } from '../lib/vision.js';
+import { markdownForTelegram } from '../lib/markdown.js';
 import { validateCalendarUrl } from '../lib/calendar.js';
 import * as D from '../lib/dialogs.js';
 import * as F from '../lib/flows.js';
@@ -215,9 +216,11 @@ async function handleOwnerDocument({
         : 'Кратко опиши, что это за документ, и предложи, что с ним можно сделать.',
     });
     if (response.ok) {
+      const rendered = markdownForTelegram(response.text);
+      const body = rendered.parse_mode ? rendered.text : esc(response.text);
       await api.sendMessage({
         chat_id: adminChatId,
-        text: `📄 <b>${esc(name)}</b>\n\n${esc(response.text)}`,
+        text: `📄 <b>${esc(name)}</b>\n\n${body}`,
         parse_mode: 'HTML',
         link_preview_options: { is_disabled: true },
       });
@@ -288,9 +291,11 @@ async function handleOwnerPhoto({
         : 'Опиши, что на фото, и предложи, что с ним можно сделать.',
     });
     if (response.ok) {
+      const rendered = markdownForTelegram(response.text);
       await api.sendMessage({
         chat_id: adminChatId,
-        text: response.text,
+        text: rendered.text,
+        ...(rendered.parse_mode ? { parse_mode: rendered.parse_mode } : {}),
         link_preview_options: { is_disabled: true },
       });
     } else {
@@ -651,9 +656,11 @@ async function handleState({
           if (!logLines.length) logLines.push('✍️ Ответ сформирован');
           await editProgress(renderLog());
         }
+        const rendered = markdownForTelegram(result.text);
         await api.sendMessage({
           chat_id: adminChatId,
-          text: result.text,
+          text: rendered.text,
+          ...(rendered.parse_mode ? { parse_mode: rendered.parse_mode } : {}),
           link_preview_options: { is_disabled: true },
         });
       } else {

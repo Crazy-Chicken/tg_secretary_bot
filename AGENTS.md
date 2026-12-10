@@ -87,6 +87,7 @@ Key lib modules:
 | `lib/mcp-presets.js` | Curated MCP templates (Google Workspace, Exa, Notion, GitHub). |
 | `lib/voice.js` | Download Telegram voice notes and transcribe them with an audio-capable OpenCode model. |
 | `lib/vision.js` | Download Telegram photos and describe/OCR them with a vision-capable OpenCode model (`visionModel`). |
+| `lib/markdown.js` | Safe Markdown → Telegram HTML renderer (bold/italic/code/lists/quotes/links/spoilers; no tables). |
 | `lib/retry.js` | Retry unanswered incoming after unpausing or via "Ответить на непрочитанное" (uses the same batch runner). |
 | `lib/catchup.js` | Catch-up of expired pauses. Runs through the admin-only `/cron` command from the external cron, or the manual admin button in an emergency; never on every user action. |
 | `lib/messaging.js` | Send on behalf of the business account and persist the message. |
@@ -225,6 +226,13 @@ Business-specific rules that bite:
   telling the model not to re-tell previous documents. The admin model picker
   filters `image && chatCompletions`; models with only Responses/Anthropic
   endpoints are not used for Telegram photos.
+- AI text may contain Markdown. Render it with `markdownForTelegram()` /
+  `markdownToTelegramHtml()` before sending: it escapes HTML, protects code
+  spans, validates links and emits only Telegram-supported tags. Never pass raw
+  model HTML to `parse_mode: HTML`. Tables are intentionally unsupported; if
+  rendered HTML exceeds the message limit, fall back to escaped/clipped plain
+  text. Markdown is applied to business AI replies, owner assistant replies,
+  summaries and `/ask`; manual owner messages stay plain.
 - Owner assistant progress (`user_settings.assistant_work_mode`:
   `off`/`status`/`tools`) edits a single progress message while tools run and
   can keep a separate work-log message. `chatWithTools` emits

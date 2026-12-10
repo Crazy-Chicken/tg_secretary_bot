@@ -6,6 +6,7 @@ import { APP } from './config.js';
 import { getHistory } from './dialogs.js';
 import { formatHistory } from './prompts.js';
 import { REPLY_CATEGORIES } from './settings.js';
+import { markdownForTelegram } from './markdown.js';
 import { updateUser } from './users.js';
 import { clip, errorText, esc, nowSec } from './util.js';
 
@@ -156,9 +157,11 @@ export async function maybeLimitNotice(user, reason, chat = null) {
 
 export async function notifyAiReply(user, settings, chat, reply) {
   if (!user || !settings?.notifyOnAiReply) return false;
+  const rendered = markdownForTelegram(reply, 700);
+  const body = rendered.parse_mode ? rendered.text : esc(clip(reply, 700));
   return notifyUser(
     user,
-    `🤖 <b>AI ответил</b>\n<b>Чат:</b> ${esc(chat.title || 'без названия')}\n\n${esc(clip(reply, 700))}`,
+    `🤖 <b>AI ответил</b>\n<b>Чат:</b> ${esc(chat.title || 'без названия')}\n\n${body}`,
     [[{ text: 'Открыть чат', callback_data: `chat:${chat.id}` }]],
   );
 }
