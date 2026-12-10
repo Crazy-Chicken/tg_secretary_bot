@@ -558,24 +558,51 @@ async function handleState({
       }
 
       let progressId = 0;
+      let answerId = 0;
+      let streamText = '';
+      let streamStarted = false;
+      let lastStreamEdit = 0;
       let logLines = [];
       const logHeader = '🧰 <b>Журнал работы</b>';
-      const editProgress = async (value) => {
-        if (!progressId) return;
+
+      const editMessage = async (messageId, value, parseMode = 'HTML') => {
+        if (!messageId) return false;
         try {
           await api.editMessageText({
             chat_id: adminChatId,
-            message_id: progressId,
+            message_id: messageId,
             text: value,
-            parse_mode: 'HTML',
+            ...(parseMode ? { parse_mode: parseMode } : {}),
             link_preview_options: { is_disabled: true },
           });
-        } catch {
-          // Edits are best effort; the final answer must still be sent.
+          return true;
+        } catch (e) {
+          if (/message is not modified/i.test(String(e?.description || e?.message || e))) {
+            return true;
+          }
+          return false;
         }
       };
+      const editProgress = (value) => editMessage(progressId, value, 'HTML');
       const renderLog = () =>
         `${logHeader}\n\n${logLines.slice(-12).join('\n') || 'Подготовка…'}`;
+      const ensureAnswerMessage = async (value, parseMode) => {
+        if (answerId) {
+          const edited = await editMessage(answerId, value, parseMode);
+          if (edited) return;
+        }
+        try {
+          const sent = await api.sendMessage({
+            chat_id: adminChatId,
+            text: value,
+            ...(parseMode ? { parse_mode: parseMode } : {}),
+            link_preview_options: { is_disabled: true },
+          });
+          answerId = sent.message_id;
+        } catch {
+          // The final fallback below will try once more.
+        }
+      };
 
       if (workMode !== 'off') {
         try {
@@ -596,6 +623,15 @@ async function handleState({
 
       const onProgress = async (event) => {
         if (!progressId) return;
+        if (event.type === 'tool_start' && workMode === 'status') {
+          // The model may stream a short preamble before a tool call. Switch
+          // the status message back to the tool cycle; the final answer will
+          // stream into it again afterwards.
+          streamStarted = false;
+          streamText = '';
+        } else if (workMode === 'status' && streamStarted) {
+          return;
+        }
         if (event.type === 'thinking') {
           if (workMode === 'status') await editProgress('🤔 Думаю…');
           else await editProgress(renderLog());
@@ -633,36 +669,47 @@ async function handleState({
         }
       };
 
+      const onDelta = async (delta) => {
+        streamText += delta;
+        streamStarted = true;
+        const now = Date.now();
+        if (now - lastStreamEdit < 700) return;
+        lastStreamEdit = now;
+        const rendered = markdownForTelegram(streamText, 3800);
+        if (workMode === 'status' && progressId) {
+          await editMessage(progressId, rendered.text, rendered.parse_mode);
+        } else {
+          await ensureAnswerMessage(rendered.text, rendered.parse_mode);
+        }
+      };
+
       const result = await runOwnerAssistant({
         user,
         settings,
         global: globalSettings,
         text,
         onProgress,
+        onDelta,
       });
 
       if (result.ok) {
-        if (workMode === 'status' && progressId) {
-          try {
-            await api.deleteMessage({
-              chat_id: adminChatId,
-              message_id: progressId,
-            });
-          } catch {
-            // Keep the status if deletion failed.
-          }
-        }
-        if (workMode === 'tools' && progressId) {
-          if (!logLines.length) logLines.push('✍️ Ответ сформирован');
-          await editProgress(renderLog());
-        }
         const rendered = markdownForTelegram(result.text);
-        await api.sendMessage({
-          chat_id: adminChatId,
-          text: rendered.text,
-          ...(rendered.parse_mode ? { parse_mode: rendered.parse_mode } : {}),
-          link_preview_options: { is_disabled: true },
-        });
+        if (workMode === 'status' && progressId) {
+          const edited = await editMessage(
+            progressId,
+            rendered.text,
+            rendered.parse_mode,
+          );
+          if (!edited) {
+            await ensureAnswerMessage(rendered.text, rendered.parse_mode);
+          }
+        } else {
+          if (workMode === 'tools' && progressId) {
+            if (!logLines.length) logLines.push('✍️ Ответ сформирован');
+            await editProgress(renderLog());
+          }
+          await ensureAnswerMessage(rendered.text, rendered.parse_mode);
+        }
       } else {
         if (progressId) {
           await editProgress(
@@ -1312,12 +1359,17 @@ export default async function (message) {
     return;
   }
 
-  await api.sendMessage({
-    chat_id: adminChatId,
-    text: `Выберите действие в меню или отправьте команду.\n\n${cmdList(user)}`,
-    parse_mode: 'HTML',
-    reply_markup: {
-      inline_keyboard: [[{ text: '🏠 Меню', callback_data: 'main' }]],
-    },
+  // Any ordinary message in the private chat is a request to the personal
+  // assistant. Commands and explicit text-input states are handled above.
+  await setAdminState(userId, 'owner_assistant', {});
+  await handleState({
+    state: { action: 'owner_assistant', data: {} },
+    text,
+    message,
+    user,
+    userSettings,
+    globalSettings,
+    adminChatId,
+    userId,
   });
 }

@@ -1,4 +1,4 @@
-import { chat } from './opencode.js';
+import { chat, chatStream } from './opencode.js';
 import { callMcpTool } from './mcp.js';
 import { storeArtifact } from './tool-artifacts.js';
 import { recordToolCall } from './tool-log.js';
@@ -94,7 +94,32 @@ async function executeTool(binding, args) {
   return callMcpTool(binding, args, { maxChars: RESULT_CHARS });
 }
 
-async function requestModel(settings, options, conversation, tools) {
+async function requestModel(
+  settings,
+  options,
+  conversation,
+  tools,
+  { stream = false, onDelta = null } = {},
+) {
+  if (stream && typeof onDelta === 'function') {
+    let streamed = false;
+    try {
+      return await chatStream(settings, {
+        ...options,
+        messages: conversation,
+        tools,
+        toolChoice: 'auto',
+        allowEmpty: true,
+        onDelta: async (delta) => {
+          streamed = true;
+          await onDelta(delta);
+        },
+      });
+    } catch (e) {
+      // Fall back to a non-streaming call only if nothing was shown yet.
+      if (streamed) throw e;
+    }
+  }
   try {
     return await chat(settings, {
       ...options,
@@ -131,6 +156,8 @@ export async function chatWithTools(settings, {
   toolByName,
   audit = {},
   onEvent = null,
+  onDelta = null,
+  stream = false,
   maxSteps = DEFAULT_MAX_STEPS,
   maxRounds = DEFAULT_MAX_ROUNDS,
   ...options
@@ -148,7 +175,10 @@ export async function chatWithTools(settings, {
 
   for (let round = 0; round < roundLimit && steps < stepLimit; round += 1) {
     await emit(onEvent, { type: 'thinking', round: round + 1, step: steps });
-    const result = await requestModel(settings, options, conversation, tools);
+    const result = await requestModel(settings, options, conversation, tools, {
+      stream,
+      onDelta,
+    });
     addUsage(usage, result.usage);
 
     if (result.toolsUnsupported) {
@@ -291,11 +321,34 @@ export async function chatWithTools(settings, {
     content:
       'Лимит инструментов исчерпан. Не вызывай инструменты. Сформулируй финальный ответ по уже полученным данным.',
   });
-  const final = await chat(settings, {
-    ...options,
-    messages: conversation,
-    allowEmpty: true,
-  });
+  let final;
+  if (stream && typeof onDelta === 'function') {
+    let streamedFinal = false;
+    try {
+      final = await chatStream(settings, {
+        ...options,
+        messages: conversation,
+        allowEmpty: true,
+        onDelta: async (delta) => {
+          streamedFinal = true;
+          await onDelta(delta);
+        },
+      });
+    } catch (e) {
+      if (streamedFinal) throw e;
+      final = await chat(settings, {
+        ...options,
+        messages: conversation,
+        allowEmpty: true,
+      });
+    }
+  } else {
+    final = await chat(settings, {
+      ...options,
+      messages: conversation,
+      allowEmpty: true,
+    });
+  }
   addUsage(usage, final.usage);
   return { ...final, usage, steps };
 }

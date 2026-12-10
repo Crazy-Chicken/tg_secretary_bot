@@ -1,7 +1,7 @@
 import { db } from 'sdk';
 import { desc, eq } from 'sdk/db';
 import { assistantMessages } from '../schema.js';
-import { chat, sessionFor } from './opencode.js';
+import { chat, chatStream, sessionFor } from './opencode.js';
 import { chatWithTools } from './mcp-agent.js';
 import { recordAiRun } from './dialogs.js';
 import { getAssistantToolset, getMemoryContext } from './assistant-tools.js';
@@ -91,6 +91,7 @@ export async function runOwnerAssistant({
   global = null,
   text,
   onProgress = null,
+  onDelta = null,
 }) {
   const uid = Number(user?.id || 0);
   const question = String(text || '').trim();
@@ -149,16 +150,26 @@ export async function runOwnerAssistant({
           toolByName: toolset.byName,
           audit: { appUserId: uid, chatId: 0, context: 'owner' },
           onEvent: onProgress,
+          onDelta,
+          stream: typeof onDelta === 'function',
           temperature: Number(settings.replyTemperature ?? 0.4),
           maxTokens: 1800,
           sessionId: sessionFor('owner-assistant', uid),
         })
-      : await chat(settings, {
-          messages,
-          temperature: Number(settings.replyTemperature ?? 0.4),
-          maxTokens: 1800,
-          sessionId: sessionFor('owner-assistant', uid),
-        });
+      : typeof onDelta === 'function'
+        ? await chatStream(settings, {
+            messages,
+            onDelta,
+            temperature: Number(settings.replyTemperature ?? 0.4),
+            maxTokens: 1800,
+            sessionId: sessionFor('owner-assistant', uid),
+          })
+        : await chat(settings, {
+            messages,
+            temperature: Number(settings.replyTemperature ?? 0.4),
+            maxTokens: 1800,
+            sessionId: sessionFor('owner-assistant', uid),
+          });
   } catch (e) {
     await emitProgress(onProgress, {
       type: 'error',

@@ -228,6 +228,174 @@ export async function chat(settings, {
   };
 }
 
+export async function chatStream(settings, {
+  messages,
+  model,
+  temperature = 0.3,
+  maxTokens = 800,
+  sessionId,
+  reasoningEffort,
+  tools,
+  toolChoice,
+  onDelta,
+  allowEmpty = false,
+} = {}) {
+  if (!settings?.opencodeApiKey) {
+    throw new OpenCodeError('API-ключ OpenCode не задан. Откройте «OpenCode» в меню бота.', {
+      code: 'NO_KEY',
+    });
+  }
+  if (!Array.isArray(messages) || !messages.length) {
+    throw new OpenCodeError('Пустой запрос к модели.', { code: 'EMPTY_PROMPT' });
+  }
+
+  const body = {
+    model: model || settings.opencodeModel || APP.defaultModel,
+    messages,
+    temperature,
+    stream: true,
+    stream_options: { include_usage: true },
+  };
+  if (maxTokens) body.max_tokens = maxTokens;
+  const effort = String(reasoningEffort || '').trim().toLowerCase();
+  if (effort && effort !== 'auto') body.reasoning_effort = effort;
+  if (Array.isArray(tools) && tools.length) {
+    body.tools = tools;
+    if (toolChoice) body.tool_choice = toolChoice;
+  }
+
+  let res;
+  try {
+    res = await fetch(chatUrl(settings), {
+      method: 'POST',
+      headers: headers(
+        settings,
+        sessionId || sessionFor('stream', body.model),
+      ),
+      body: JSON.stringify(body),
+    });
+  } catch (e) {
+    throw new OpenCodeError('Не удалось связаться с OpenCode. Проверьте интернет и base URL.', {
+      code: 'NETWORK',
+      details: String(e?.message || e),
+    });
+  }
+
+  if (!res.ok) {
+    let text = '';
+    try {
+      text = await res.text();
+    } catch {
+      text = '';
+    }
+    let data = null;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+    const message =
+      data?.error?.message ||
+      data?.message ||
+      text?.slice(0, 300) ||
+      res.statusText ||
+      `HTTP ${res.status}`;
+    throw new OpenCodeError(String(message), {
+      status: res.status,
+      code: data?.error?.type || data?.type || '',
+      details: text?.slice(0, 800) || '',
+    });
+  }
+
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let text = '';
+  let reasoning = '';
+  let modelName = body.model;
+  const usage = { in: 0, out: 0 };
+  const calls = [];
+
+  const consume = async (payload) => {
+    if (!payload) return;
+    let data;
+    try {
+      data = JSON.parse(payload);
+    } catch {
+      return;
+    }
+    if (data.model) modelName = data.model;
+    if (data.usage) {
+      usage.in =
+        Number(data.usage.prompt_tokens ?? data.usage.input_tokens ?? usage.in) || 0;
+      usage.out =
+        Number(data.usage.completion_tokens ?? data.usage.output_tokens ?? usage.out) ||
+        0;
+    }
+    const choice = data.choices?.[0];
+    const delta = choice?.delta || {};
+    if (typeof delta.content === 'string' && delta.content) {
+      text += delta.content;
+      if (typeof onDelta === 'function') {
+        try {
+          await onDelta(delta.content);
+        } catch {
+          // UI edits must not break the stream.
+        }
+      }
+    }
+    if (typeof delta.reasoning_content === 'string') {
+      reasoning += delta.reasoning_content;
+    }
+    for (const call of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {
+      const index = Number(call.index ?? calls.length);
+      calls[index] = calls[index] || { id: '', name: '', arguments: '' };
+      if (call.id) calls[index].id = call.id;
+      if (call.function?.name) calls[index].name += call.function.name;
+      if (call.function?.arguments) calls[index].arguments += call.function.arguments;
+    }
+  };
+
+  for await (const chunk of res.body) {
+    buffer += decoder.decode(chunk, { stream: true });
+    let index = buffer.indexOf('\n');
+    while (index >= 0) {
+      const line = buffer.slice(0, index).replace(/\r$/, '');
+      buffer = buffer.slice(index + 1);
+      if (line.startsWith('data:')) {
+        const payload = line.slice(5).trim();
+        if (payload && payload !== '[DONE]') await consume(payload);
+      }
+      index = buffer.indexOf('\n');
+    }
+  }
+  if (buffer.startsWith('data:')) {
+    const payload = buffer.slice(5).trim();
+    if (payload && payload !== '[DONE]') await consume(payload);
+  }
+
+  const toolCalls = calls
+    .filter((call) => call && call.name)
+    .map((call) => ({
+      id: call.id || '',
+      name: call.name,
+      arguments: call.arguments || '{}',
+    }));
+  if (!text.trim() && !toolCalls.length && !allowEmpty) {
+    throw new OpenCodeError('Модель вернула пустой ответ.', {
+      code: 'EMPTY_RESPONSE',
+      details: JSON.stringify({ usage, reasoning: reasoning.slice(0, 200) }),
+    });
+  }
+
+  return {
+    text: text.trim(),
+    model: modelName,
+    usage,
+    toolCalls,
+    raw: { stream: true },
+  };
+}
+
 export async function listModels(settings) {
   const data = await request(modelsUrl(settings), {
     settings,

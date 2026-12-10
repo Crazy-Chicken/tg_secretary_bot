@@ -66,7 +66,7 @@ Key lib modules:
 | `lib/settings.js` | Global settings (OpenCode, limits, cron, context presets, AI defaults, Tavily key) and per-user settings. |
 | `lib/users.js` | Users, roles, blocks, per-user/default limits, usage and spend. |
 | `lib/dialogs.js` | Connections, chats, messages, stats, summaries, AI runs (all scoped by `appUserId`). |
-| `lib/opencode.js` | OpenCode chat/models/usage API, session header, base URL. |
+| `lib/opencode.js` | OpenCode chat/streaming/models/usage API, session header, base URL. |
 | `lib/prompts.js` | Reply/summary/ask prompts. |
 | `lib/ai.js` | Reply generation, summaries, Q&A, connection test. |
 | `lib/reply-runner.js` | One AI reply for a batch of unanswered incoming messages, with budgets, escalation, sending and web context. |
@@ -234,12 +234,20 @@ Business-specific rules that bite:
   text. Markdown is applied to business AI replies, owner assistant replies,
   summaries and `/ask`; manual owner messages stay plain.
 - Owner assistant progress (`user_settings.assistant_work_mode`:
-  `off`/`status`/`tools`) edits a single progress message while tools run and
-  can keep a separate work-log message. `chatWithTools` emits
-  `thinking`/`tool_start`/`tool_result`/`final` via `onEvent`; progress edits
-  must never break the actual tool loop. Owner assistant replies have **no
-  inline keyboard**; `/menu` exits and history is cleared from the Assistant
-  menu. Business replies do not use this progress UI.
+  `off`/`status`/`tools`) edits a single message while tools run and can keep a
+  separate work-log message. The owner assistant uses `opencode.chatStream`
+  (SSE `stream: true`) and edits the answer message as content deltas arrive;
+  `status` reuses the progress message, `tools` keeps the work log separate and
+  streams the final answer into another message, `off` streams into a new
+  message. `chatWithTools` emits `thinking`/`tool_start`/`tool_result` via
+  `onEvent` and passes `stream`/`onDelta`; progress edits must never break the
+  actual tool loop. Owner assistant replies have **no inline keyboard**;
+  `/menu` exits and history is cleared from the Assistant menu. Business
+  replies do not use this progress/streaming UI.
+- Any ordinary non-command text message in the bot's private chat is routed to
+  the owner assistant automatically (`handlers/message.js` fallback); commands
+  and explicit text-input states keep priority. Do not return the generic menu
+  hint for plain text.
 - Escalation cards offer both manual reply (`adm:reply`) and an AI reply
   (`adm:ai`). The AI path calls `retryUnread` with `includeEscalated` and
   `forceReply`, so escalated messages are included and the model is told to
