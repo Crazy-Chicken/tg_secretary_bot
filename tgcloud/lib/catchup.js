@@ -1,5 +1,6 @@
 import { listExpiredPausedChats, updateChat } from './dialogs.js';
 import { notifyUser } from './notify.js';
+import { processDueReminders } from './reminders.js';
 import { retryUnread } from './retry.js';
 import { effectiveSettings, getGlobalSettings } from './settings.js';
 import { getUserById } from './users.js';
@@ -12,8 +13,15 @@ import { clip, esc } from './util.js';
 // unanswered incoming message. It never runs on every user action.
 export async function catchUpExpiredPauses({ limit = 2 } = {}) {
   const global = await getGlobalSettings();
-  if (!global.autoRetryExpired) return { processed: 0, results: [] };
-  if (!global.aiEnabled || !global.opencodeApiKey) return { processed: 0, results: [] };
+  // Reminders are independent of pause catch-up and must run even when
+  // autoRetryExpired is off.
+  const reminderResult = await processDueReminders({ limit: 20 });
+  if (!global.autoRetryExpired) {
+    return { processed: 0, results: [], reminders: reminderResult };
+  }
+  if (!global.aiEnabled || !global.opencodeApiKey) {
+    return { processed: 0, results: [], reminders: reminderResult };
+  }
 
   const chats = await listExpiredPausedChats(limit);
   const results = [];
@@ -62,5 +70,5 @@ export async function catchUpExpiredPauses({ limit = 2 } = {}) {
     }
   }
 
-  return { processed: results.length, results };
+  return { processed: results.length, results, reminders: reminderResult };
 }

@@ -14,7 +14,11 @@ import {
   sessionFor,
   testConnection,
 } from './opencode.js';
-import { chatWithMcpTools } from './mcp-agent.js';
+import { chatWithTools } from './mcp-agent.js';
+import {
+  parseCategoryList,
+  REPLY_CATEGORIES,
+} from './settings.js';
 import { clip, parseJsonLoose, periodRange } from './util.js';
 
 function normalizeAction(value, reply) {
@@ -43,9 +47,11 @@ export async function generateReply({
   incoming,
   history,
   webContext,
+  memories = '',
   forceReply = false,
-  mcpTools = [],
-  mcpByName = {},
+  replyMode = '',
+  tools = [],
+  toolByName = {},
 }) {
   const started = Date.now();
   const effort = replyReasoningEffort(settings);
@@ -56,7 +62,10 @@ export async function generateReply({
     history,
     incoming,
     webContext,
+    memories,
     forceReply,
+    replyMode: replyMode || settings.replyMode || 'assistant',
+    toolsAvailable: tools.length > 0,
   });
   const options = {
     temperature: Number(settings.replyTemperature ?? 0.35),
@@ -66,12 +75,12 @@ export async function generateReply({
   };
   let result;
   try {
-    result = mcpTools.length
-      ? await chatWithMcpTools(settings, {
+    result = tools.length
+      ? await chatWithTools(settings, {
           ...options,
           messages,
-          mcpTools,
-          mcpByName,
+          tools,
+          toolByName,
         })
       : await chat(settings, {
           ...options,
@@ -96,6 +105,7 @@ export async function generateReply({
   let reply = clip(String(parsed?.reply || '').trim(), APP.maxReplyChars);
   if (reply === 'null' || reply === 'undefined') reply = '';
   let action = normalizeAction(parsed?.action, reply);
+  let category = 'unknown';
 
   // If the model ignored JSON mode and wrote a normal answer, use it as a reply.
   if (!parsed) {
@@ -103,6 +113,7 @@ export async function generateReply({
     if (raw && !raw.startsWith('{') && !raw.startsWith('```')) {
       reply = clip(raw, APP.maxReplyChars);
       action = 'reply';
+      category = 'info';
     }
   }
 
@@ -111,7 +122,49 @@ export async function generateReply({
   // The owner pressed "Reply with AI": use any text the model produced even
   // if it was cautious enough to return "escalate" or "skip".
   if (forceReply && action !== 'reply' && reply) action = 'reply';
-  if (action !== 'reply') reply = '';
+
+  const categoryRaw = String(parsed?.category || '').toLowerCase();
+  if (REPLY_CATEGORIES[categoryRaw]) category = categoryRaw;
+  else if (parsed && action === 'reply') category = 'info';
+
+  let confidence = Number(parsed?.confidence);
+  if (!Number.isFinite(confidence)) confidence = 60;
+  confidence = Math.max(0, Math.min(100, Math.round(confidence)));
+
+  // Spam should never get a reply, even if the model was tempted.
+  if (category === 'spam' && action === 'reply') {
+    action = 'skip';
+    reply = '';
+  }
+
+  const mode = String(replyMode || settings.replyMode || 'assistant');
+  const escalationList = parseCategoryList(settings.escalateCategories);
+  const threshold = Math.max(
+    0,
+    Math.min(100, Number(settings.confidenceThreshold ?? 55)),
+  );
+  let draft = action === 'escalate' ? reply : '';
+  let policyReason = '';
+
+  if (!forceReply && action === 'reply') {
+    if (mode === 'observer') {
+      policyReason = 'Режим «Наблюдатель»: ответ не отправляется автоматически';
+    } else if (escalationList.includes(category)) {
+      policyReason = `Категория «${REPLY_CATEGORIES[category] || category}» в списке эскалации`;
+    } else if (confidence < threshold) {
+      policyReason = `Уверенность ${confidence}% ниже порога ${threshold}%`;
+    }
+    if (policyReason) {
+      draft = reply;
+      reply = '';
+      action = 'escalate';
+    }
+  }
+
+  if (action !== 'reply') {
+    if (action === 'escalate' && !draft) draft = reply;
+    reply = '';
+  }
 
   // A forced AI reply is already the owner's decision; don't send a second
   // escalation card when the model merely flags "needs_human".
@@ -130,7 +183,10 @@ export async function generateReply({
   const urgency = ['low', 'normal', 'high'].includes(urgencyRaw)
     ? urgencyRaw
     : 'normal';
-  const reason = clip(String(parsed?.reason || '').trim(), 400);
+  const reason = clip(
+    String(parsed?.reason || policyReason || '').trim(),
+    400,
+  );
   const aiSummary = clip(String(parsed?.summary || parsed?.reason || '').trim(), 400);
 
   await recordAiRun({
@@ -149,9 +205,13 @@ export async function generateReply({
   return {
     action,
     reply,
+    draft,
     needsHuman,
     reason,
     topic,
+    category,
+    confidence,
+    replyMode: mode,
     sentiment,
     urgency,
     aiSummary,

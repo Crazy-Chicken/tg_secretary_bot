@@ -9,6 +9,9 @@ import {
 } from '../lib/settings.js';
 import { clearAdminState, getAdminState, setAdminState } from '../lib/adminstate.js';
 import { catchUpExpiredPauses } from '../lib/catchup.js';
+import { addMemory } from '../lib/memory.js';
+import { createReminder, parseReminderInput } from '../lib/reminders.js';
+import { validateCalendarUrl } from '../lib/calendar.js';
 import * as D from '../lib/dialogs.js';
 import * as F from '../lib/flows.js';
 import { sendBusinessText } from '../lib/messaging.js';
@@ -75,6 +78,11 @@ function cmdList(user) {
 /summary — сводка
 /chats — диалоги
 /ask &lt;вопрос&gt; — вопрос по переписке
+/mode — режим ответов и эскалация
+/tools — инструменты, память, календарь
+/memory — память ассистента
+/remind &lt;когда&gt; &lt;текст&gt; — напоминание
+/reminders — список напоминаний
 /ai on|off — включить или выключить AI
 /limits — ${admin ? 'общие лимиты' : 'мои лимиты'}
 /reply &lt;id&gt; &lt;текст&gt; — ответить в чат
@@ -368,6 +376,64 @@ async function handleState({
       return;
     }
 
+    case 'await_memory_fact': {
+      const content = String(text || '').trim();
+      if (content.length < 2) {
+        await sendHint(adminChatId, '⚠️ Слишком коротко. Отправьте факт ещё раз или /cancel.');
+        return;
+      }
+      await addMemory(user.id, content, { kind: 'fact', chatId: data.chatId || 0 });
+      await clearAdminState(userId);
+      await sendHint(adminChatId, '✅ Запомнил.');
+      await F.sendMemoryScreen({ adminChatId, user });
+      return;
+    }
+
+    case 'await_reminder_text': {
+      const parsed = parseReminderInput(text, userSettings.timezone);
+      if (!parsed || !parsed.text) {
+        await sendHint(
+          adminChatId,
+          '⚠️ Не понял время. Пример: <code>через 30 минут позвонить маме</code> или <code>2026-12-11 18:00 встреча</code>.',
+        );
+        return;
+      }
+      await createReminder(user.id, {
+        text: parsed.text,
+        dueAt: parsed.dueAt,
+        chatId: 0,
+      });
+      await clearAdminState(userId);
+      await sendHint(adminChatId, '✅ Напоминание создано.');
+      await F.sendRemindersScreen({ adminChatId, user });
+      return;
+    }
+
+    case 'await_calendar_url': {
+      const check = validateCalendarUrl(text);
+      if (!check.ok) {
+        await sendHint(adminChatId, `⚠️ ${esc(check.error)}`);
+        return;
+      }
+      await updateUserSettings(user.id, { calendarIcsUrl: check.url });
+      await clearAdminState(userId);
+      await sendHint(adminChatId, '✅ Календарь подключён. Проверьте события.');
+      await F.sendCalendarScreen({ adminChatId, user, test: true });
+      return;
+    }
+
+    case 'await_calendar_days': {
+      const days = Number(String(text || '').trim());
+      if (!Number.isInteger(days) || days < 1 || days > 90) {
+        await sendHint(adminChatId, '⚠️ Нужно целое число от 1 до 90.');
+        return;
+      }
+      await updateUserSettings(user.id, { calendarDaysAhead: days });
+      await clearAdminState(userId);
+      await F.sendCalendarScreen({ adminChatId, user });
+      return;
+    }
+
     case 'await_opencode_base': {
       if (!admin) break;
       const base = normalizeBaseUrl(text);
@@ -410,6 +476,19 @@ async function handleState({
       await updateUserSettings(user.id, { knowledge: value });
       await clearAdminState(userId);
       await sendHint(adminChatId, value ? '✅ База знаний сохранена.' : '✅ База знаний очищена.');
+      await F.sendStyleScreen({ adminChatId, user });
+      return;
+    }
+
+    case 'await_assistant_name': {
+      const value = clip(String(text || '').trim(), 60);
+      if (value.length < 2) {
+        await sendHint(adminChatId, '⚠️ Слишком коротко. Отправьте имя ещё раз или /cancel.');
+        return;
+      }
+      await updateUserSettings(user.id, { assistantName: value });
+      await clearAdminState(userId);
+      await sendHint(adminChatId, `✅ Имя ассистента: <b>${esc(value)}</b>`);
       await F.sendStyleScreen({ adminChatId, user });
       return;
     }
@@ -627,6 +706,49 @@ export default async function (message) {
       return;
     }
     await F.runAsk({ adminChatId, user, question: args });
+    return;
+  }
+
+  if (cmd === '/mode') {
+    await F.sendAssistantModeScreen({ adminChatId, user });
+    return;
+  }
+
+  if (cmd === '/tools') {
+    await F.sendAssistantToolsScreen({ adminChatId, user });
+    return;
+  }
+
+  if (cmd === '/memory') {
+    await F.sendMemoryScreen({ adminChatId, user });
+    return;
+  }
+
+  if (cmd === '/reminders') {
+    await F.sendRemindersScreen({ adminChatId, user });
+    return;
+  }
+
+  if (cmd === '/remind') {
+    if (!args) {
+      await setAdminState(userId, 'await_reminder_text', {});
+      await sendHint(
+        adminChatId,
+        '⏰ Отправьте напоминание в формате <code>через 30 минут позвонить маме</code> или <code>2026-12-11 18:00 встреча</code>.',
+      );
+      return;
+    }
+    const parsed = parseReminderInput(args, userSettings.timezone);
+    if (!parsed || !parsed.text) {
+      await sendHint(
+        adminChatId,
+        '⚠️ Не понял время. Пример: <code>/remind через 30 минут позвонить маме</code>.',
+      );
+      return;
+    }
+    await createReminder(user.id, { text: parsed.text, dueAt: parsed.dueAt });
+    await sendHint(adminChatId, '✅ Напоминание создано.');
+    await F.sendRemindersScreen({ adminChatId, user });
     return;
   }
 

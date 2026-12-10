@@ -12,6 +12,11 @@ import { getUsage, listModels } from './opencode.js';
 import { askAboutDialogs, runConnectionTest, summarize } from './ai.js';
 import { retryUnread } from './retry.js';
 import { getMcpServer, listMcpServers } from './mcp.js';
+import { countAssistantData } from './assistant-tools.js';
+import { formatCalendarEvents, upcomingEvents } from './calendar.js';
+import { listMemories } from './memory.js';
+import { listReminders } from './reminders.js';
+import { MCP_TEMPLATES } from './mcp-presets.js';
 import { showScreen } from './screens.js';
 import * as ui from './ui.js';
 import {
@@ -74,6 +79,129 @@ export async function sendMainScreen({ adminChatId, messageId, edit = false, use
   return showScreen({ chatId: adminChatId, messageId, screen, edit });
 }
 
+async function modeContext(user, chatId = 0) {
+  const chat = chatId ? await D.getChatById(Number(chatId)) : null;
+  if (chat && !isAdmin(user) && Number(chat.appUserId) !== Number(user.id)) {
+    return { chat: null, s: await effectiveSettings(user.id) };
+  }
+  const s = await effectiveSettings(chat?.appUserId || user.id);
+  return { chat, s };
+}
+
+export async function sendAssistantModeScreen({ adminChatId, messageId, edit = false, user, chatId = 0 }) {
+  const { chat, s } = await modeContext(user, chatId);
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.assistantModeScreen({ s, chat }),
+    edit,
+  });
+}
+
+export async function sendReplyCategoriesScreen({ adminChatId, messageId, edit = false, user, chatId = 0 }) {
+  const { chat, s } = await modeContext(user, chatId);
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.replyCategoriesScreen({ s, chat }),
+    edit,
+  });
+}
+
+export async function sendConfidenceScreen({ adminChatId, messageId, edit = false, user, chatId = 0 }) {
+  const { chat, s } = await modeContext(user, chatId);
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.confidenceScreen({ s, chat }),
+    edit,
+  });
+}
+
+export async function sendAssistantToolsScreen({ adminChatId, messageId, edit = false, user }) {
+  const [s, counts, global] = await Promise.all([
+    effectiveSettings(user.id),
+    countAssistantData(user.id),
+    getGlobalSettings(),
+  ]);
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.assistantToolsScreen({
+      s,
+      counts,
+      calendarSet: Boolean(s.calendarIcsUrl),
+      global,
+    }),
+    edit,
+  });
+}
+
+export async function sendCalendarScreen({
+  adminChatId,
+  messageId,
+  edit = false,
+  user,
+  test = false,
+}) {
+  const s = await effectiveSettings(user.id);
+  let upcomingText = '';
+  let error = '';
+  if (test && s.calendarIcsUrl) {
+    try {
+      const result = await upcomingEvents({
+        url: s.calendarIcsUrl,
+        days: s.calendarDaysAhead || 14,
+        timezone: s.timezone,
+      });
+      upcomingText = clip(formatCalendarEvents(result), 2500);
+    } catch (e) {
+      error = errorText(e);
+    }
+  }
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.calendarScreen({ s, upcomingText, error }),
+    edit,
+  });
+}
+
+export async function sendMemoryScreen({ adminChatId, messageId, edit = false, user }) {
+  const [s, memories] = await Promise.all([
+    effectiveSettings(user.id),
+    listMemories(user.id, 30),
+  ]);
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.memoryScreen({ s, memories }),
+    edit,
+  });
+}
+
+export async function sendRemindersScreen({ adminChatId, messageId, edit = false, user }) {
+  const [s, rows] = await Promise.all([
+    effectiveSettings(user.id),
+    listReminders(user.id, { includeDone: true, limit: 25 }),
+  ]);
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.remindersScreen({ s, rows, timezone: s.timezone }),
+    edit,
+  });
+}
+
+export async function sendMcpTemplatesScreen({ adminChatId, messageId, edit = false, user }) {
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.mcpTemplatesScreen({ templates: MCP_TEMPLATES }),
+    edit,
+  });
+}
+
 export async function sendAdminGlobalScreen({ adminChatId, messageId, edit = false, user }) {
   if (!isAdmin(user)) {
     return showScreen({
@@ -91,6 +219,27 @@ export async function sendAdminGlobalScreen({ adminChatId, messageId, edit = fal
     chatId: adminChatId,
     messageId,
     screen: ui.adminGlobalScreen({ global, summary }),
+    edit,
+  });
+}
+
+export async function sendAdminAssistantScreen({ adminChatId, messageId, edit = false, user }) {
+  if (!isAdmin(user)) {
+    return showScreen({
+      chatId: adminChatId,
+      messageId,
+      screen: {
+        text: '⚠️ Недостаточно прав.',
+        keyboard: [[{ text: '🏠 Меню', callback_data: 'admin:home' }]],
+      },
+      edit,
+    });
+  }
+  const global = await getGlobalSettings();
+  return showScreen({
+    chatId: adminChatId,
+    messageId,
+    screen: ui.adminAssistantScreen({ global }),
     edit,
   });
 }
@@ -587,14 +736,15 @@ export async function sendScheduleScreen({ adminChatId, messageId, edit = false,
 }
 
 export async function sendDataScreen({ adminChatId, messageId, edit = false, user }) {
-  const [s, counts] = await Promise.all([
+  const [s, counts, assistant] = await Promise.all([
     getUserSettings(user.id),
     D.countsOverview(user.id),
+    countAssistantData(user.id),
   ]);
   return showScreen({
     chatId: adminChatId,
     messageId,
-    screen: ui.dataScreen({ s, counts }),
+    screen: ui.dataScreen({ s, counts: { ...counts, ...assistant } }),
     edit,
   });
 }

@@ -10,11 +10,15 @@ import {
   TONES,
 } from '../lib/config.js';
 import {
+  categoriesForMode,
   contextPresets,
   getGlobalSettings,
   getUserSettings,
+  parseCategoryList,
   pauseMinutePresets,
   providerApiKey,
+  REPLY_CATEGORIES,
+  REPLY_MODES,
   updateGlobalSettings,
   updateUserSettings,
 } from '../lib/settings.js';
@@ -37,11 +41,16 @@ import {
 import { clip, errorText, esc, nowSec } from '../lib/util.js';
 import { searchWeb } from '../lib/websearch.js';
 import {
+  createMcpServer,
   deleteMcpServer,
   getMcpServer,
   refreshMcpTools,
   updateMcpServer,
+  validateMcpUrl,
 } from '../lib/mcp.js';
+import { clearMemories } from '../lib/memory.js';
+import { cancelReminder } from '../lib/reminders.js';
+import { getMcpTemplate } from '../lib/mcp-presets.js';
 
 async function answer(queryId, text = '', showAlert = false) {
   try {
@@ -142,6 +151,265 @@ async function route({ data, adminChatId, messageId, userId, user }) {
     return;
   }
 
+  if (root === 'mode') {
+    const action = parts[1] || 'menu';
+    if (action === 'set') {
+      const value = String(parts[2] || '');
+      if (REPLY_MODES[value]) {
+        await updateUserSettings(user.id, {
+          replyMode: value,
+          ...(value !== 'custom'
+            ? { escalateCategories: categoriesForMode(value) }
+            : {}),
+        });
+      }
+      await F.sendAssistantModeScreen({ adminChatId, messageId, edit, user });
+      return;
+    }
+    if (action === 'categories') {
+      await F.sendReplyCategoriesScreen({ adminChatId, messageId, edit, user });
+      return;
+    }
+    if (action === 'cat') {
+      const category = String(parts[2] || '');
+      if (REPLY_CATEGORIES[category]) {
+        const personal = await getUserSettings(user.id);
+        const list = parseCategoryList(personal.escalateCategories);
+        const next = list.includes(category)
+          ? list.filter((x) => x !== category)
+          : [...list, category];
+        await updateUserSettings(user.id, { escalateCategories: next.join(',') });
+      }
+      await F.sendReplyCategoriesScreen({ adminChatId, messageId, edit, user });
+      return;
+    }
+    if (action === 'catpreset') {
+      const preset = String(parts[2] || '');
+      const value =
+        preset === 'important'
+          ? 'personal,emotional,flirt,money,legal,complaint,unknown'
+          : categoriesForMode('assistant');
+      await updateUserSettings(user.id, { escalateCategories: value });
+      await F.sendReplyCategoriesScreen({ adminChatId, messageId, edit, user });
+      return;
+    }
+    if (action === 'confidence') {
+      await F.sendConfidenceScreen({ adminChatId, messageId, edit, user });
+      return;
+    }
+    if (action === 'conf') {
+      const value = Number(parts[2]);
+      if ([30, 50, 60, 70, 85, 95].includes(value)) {
+        await updateUserSettings(user.id, { confidenceThreshold: value });
+      }
+      await F.sendConfidenceScreen({ adminChatId, messageId, edit, user });
+      return;
+    }
+    await F.sendAssistantModeScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
+  if (root === 'chatmode') {
+    const action = parts[1] || 'menu';
+    const chatId = Number(parts[2] || 0);
+    const chat = await canAccessChat(user, chatId);
+    if (!chat) {
+      await F.sendMainScreen({ adminChatId, messageId, edit, user });
+      return;
+    }
+    if (action === 'set') {
+      const value = String(parts[3] || '');
+      await D.updateChat(chat.id, {
+        replyMode: REPLY_MODES[value] ? value : '',
+      });
+    }
+    if (action === 'inherit') {
+      await D.updateChat(chat.id, { replyMode: '' });
+    }
+    if (action === 'categories') {
+      await F.sendReplyCategoriesScreen({ adminChatId, messageId, edit, user, chatId: chat.id });
+      return;
+    }
+    if (action === 'cat') {
+      const category = String(parts[3] || '');
+      if (REPLY_CATEGORIES[category]) {
+        const personal = await getUserSettings(chat.appUserId || user.id);
+        const list = parseCategoryList(personal.escalateCategories);
+        const next = list.includes(category)
+          ? list.filter((x) => x !== category)
+          : [...list, category];
+        await updateUserSettings(chat.appUserId || user.id, {
+          escalateCategories: next.join(','),
+        });
+      }
+      await F.sendReplyCategoriesScreen({ adminChatId, messageId, edit, user, chatId: chat.id });
+      return;
+    }
+    if (action === 'catpreset') {
+      const preset = String(parts[3] || '');
+      const value =
+        preset === 'important'
+          ? 'personal,emotional,flirt,money,legal,complaint,unknown'
+          : categoriesForMode('assistant');
+      await updateUserSettings(chat.appUserId || user.id, {
+        escalateCategories: value,
+      });
+      await F.sendReplyCategoriesScreen({ adminChatId, messageId, edit, user, chatId: chat.id });
+      return;
+    }
+    if (action === 'confidence') {
+      await F.sendConfidenceScreen({ adminChatId, messageId, edit, user, chatId: chat.id });
+      return;
+    }
+    if (action === 'conf') {
+      const value = Number(parts[3]);
+      if ([30, 50, 60, 70, 85, 95].includes(value)) {
+        await updateUserSettings(chat.appUserId || user.id, {
+          confidenceThreshold: value,
+        });
+      }
+      await F.sendConfidenceScreen({ adminChatId, messageId, edit, user, chatId: chat.id });
+      return;
+    }
+    await F.sendAssistantModeScreen({ adminChatId, messageId, edit, user, chatId: chat.id });
+    return;
+  }
+
+  if (root === 'tools') {
+    if (parts[1] === 'toggle') {
+      const global = await getGlobalSettings();
+      if (!(global.assistantToolsEnabled ?? true)) {
+        await sendHint(adminChatId, '⚠️ Встроенные инструменты выключены администратором.');
+        return;
+      }
+      const personal = await getUserSettings(user.id);
+      await updateUserSettings(user.id, {
+        telegramToolsEnabled: !personal.telegramToolsEnabled,
+      });
+    }
+    await F.sendAssistantToolsScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
+  if (root === 'memory') {
+    const action = parts[1] || 'menu';
+    if (action === 'toggle') {
+      const global = await getGlobalSettings();
+      if (!(global.assistantMemoryEnabled ?? true)) {
+        await sendHint(adminChatId, '⚠️ Память выключена администратором.');
+        return;
+      }
+      const personal = await getUserSettings(user.id);
+      await updateUserSettings(user.id, { memoryEnabled: !personal.memoryEnabled });
+    }
+    if (action === 'add') {
+      await setAdminState(userId, 'await_memory_fact', {});
+      await promptText(
+        adminChatId,
+        '<b>🧠 Новый факт</b>\n\nОтправьте факт, который AI должен помнить. Например: «Мама — Ирина, день рождения 12 мая».\n\n/cancel — отмена.',
+        'memory:menu',
+      );
+      return;
+    }
+    if (action === 'clear') {
+      await clearMemories(user.id);
+    }
+    await F.sendMemoryScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
+  if (root === 'reminders') {
+    const action = parts[1] || 'menu';
+    if (action === 'toggle') {
+      const global = await getGlobalSettings();
+      if (!(global.assistantRemindersEnabled ?? true)) {
+        await sendHint(adminChatId, '⚠️ Напоминания выключены администратором.');
+        return;
+      }
+      const personal = await getUserSettings(user.id);
+      await updateUserSettings(user.id, {
+        remindersEnabled: !personal.remindersEnabled,
+      });
+    }
+    if (action === 'add') {
+      await setAdminState(userId, 'await_reminder_text', {});
+      await promptText(
+        adminChatId,
+        '<b>⏰ Новое напоминание</b>\n\nОтправьте в формате: <code>через 30 минут позвонить маме</code> или <code>2026-12-11 18:00 встреча</code>.\n\n/cancel — отмена.',
+        'reminders:menu',
+      );
+      return;
+    }
+    if (action === 'del') {
+      await cancelReminder(Number(parts[2] || 0), user.id);
+    }
+    await F.sendRemindersScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
+  if (root === 'calendar') {
+    const action = parts[1] || 'menu';
+    if (action === 'set') {
+      await setAdminState(userId, 'await_calendar_url', {});
+      await promptText(
+        adminChatId,
+        '<b>📅 Секретный ICS-адрес Google Calendar</b>\n\nВ Google Calendar: настройки календаря → «Интегрировать календарь» → скопируйте адрес <code>.ics</code>.\n\nОтправьте ссылку одним сообщением. Она хранится в ваших настройках.\n\n/cancel — отмена.',
+        'calendar:menu',
+      );
+      return;
+    }
+    if (action === 'clear') {
+      await updateUserSettings(user.id, { calendarIcsUrl: '' });
+      await F.sendCalendarScreen({ adminChatId, messageId, edit, user });
+      return;
+    }
+    if (action === 'days') {
+      await setAdminState(userId, 'await_calendar_days', {});
+      await promptText(
+        adminChatId,
+        '<b>📆 На сколько дней вперёд</b>\n\nОтправьте число от 1 до 90.\n\n/cancel — отмена.',
+        'calendar:menu',
+      );
+      return;
+    }
+    await F.sendCalendarScreen({
+      adminChatId,
+      messageId,
+      edit,
+      user,
+      test: action === 'test',
+    });
+    return;
+  }
+
+  if (root === 'mcppreset') {
+    const action = parts[1] || 'menu';
+    if (action === 'add') {
+      const template = getMcpTemplate(String(parts[2] || ''));
+      if (!template) {
+        await sendHint(adminChatId, '⚠️ Шаблон не найден.');
+        return;
+      }
+      const checkUrl = validateMcpUrl(template.url);
+      if (!checkUrl.ok) {
+        await sendHint(adminChatId, `⚠️ ${esc(checkUrl.error)}`);
+        return;
+      }
+      await createMcpServer(user.id, {
+        name: template.name,
+        url: template.url,
+      });
+      await sendHint(
+        adminChatId,
+        `✅ Добавлен <b>${esc(template.name)}</b>.\n\n${esc(template.description)}\n\nЗаголовок: <code>${esc(template.headerHint || '—')}</code>\n\nОткройте сервер в списке MCP и задайте заголовки.`,
+      );
+      await F.sendMcpScreen({ adminChatId, messageId, edit, user });
+      return;
+    }
+    await F.sendMcpTemplatesScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
   if (root === 'admin' && parts[1] === 'home') {
     await F.sendHomeScreen({ adminChatId, messageId, edit, user });
     return;
@@ -149,6 +417,47 @@ async function route({ data, adminChatId, messageId, userId, user }) {
 
   if (root === 'admin' && parts[1] === 'global') {
     await F.sendAdminGlobalScreen({ adminChatId, messageId, edit, user });
+    return;
+  }
+
+  if (root === 'adminassist' && admin) {
+    const action = parts[1] || 'menu';
+    if (action === 'mode') {
+      const value = String(parts[2] || '');
+      if (REPLY_MODES[value]) {
+        await updateGlobalSettings({
+          defaultReplyMode: value,
+          ...(value !== 'custom'
+            ? { defaultEscalateCategories: categoriesForMode(value) }
+            : {}),
+        });
+      }
+    }
+    if (action === 'conf') {
+      const value = Number(parts[2]);
+      if ([30, 50, 60, 70, 85, 95].includes(value)) {
+        await updateGlobalSettings({ defaultConfidenceThreshold: value });
+      }
+    }
+    if (action === 'tools') {
+      const g = await getGlobalSettings();
+      await updateGlobalSettings({
+        assistantToolsEnabled: !(g.assistantToolsEnabled ?? true),
+      });
+    }
+    if (action === 'memory') {
+      const g = await getGlobalSettings();
+      await updateGlobalSettings({
+        assistantMemoryEnabled: !(g.assistantMemoryEnabled ?? true),
+      });
+    }
+    if (action === 'reminders') {
+      const g = await getGlobalSettings();
+      await updateGlobalSettings({
+        assistantRemindersEnabled: !(g.assistantRemindersEnabled ?? true),
+      });
+    }
+    await F.sendAdminAssistantScreen({ adminChatId, messageId, edit, user });
     return;
   }
 
@@ -506,6 +815,15 @@ async function route({ data, adminChatId, messageId, userId, user }) {
       await showScreen({ chatId: adminChatId, messageId, screen, edit });
       return;
     }
+    if (action === 'name') {
+      await setAdminState(userId, 'await_assistant_name', {});
+      await promptText(
+        adminChatId,
+        `<b>🧑‍💼 Имя ассистента</b>\n\nКак AI должен себя называть? Например: «Джарвис», «Секретарь», «Помощник».\n\nСейчас: <b>${esc(s.assistantName || 'AI-секретарь')}</b>\n\n/cancel — отмена.`,
+        'style:menu',
+      );
+      return;
+    }
     if (action === 'sign') {
       await setAdminState(userId, 'await_signature', {});
       await promptText(
@@ -743,6 +1061,16 @@ async function route({ data, adminChatId, messageId, userId, user }) {
     }
     const chat = await canAccessChat(user, id);
     if (!chat) return;
+    if (action === 'mode') {
+      await F.sendAssistantModeScreen({
+        adminChatId,
+        messageId,
+        edit,
+        user,
+        chatId: chat.id,
+      });
+      return;
+    }
     if (action === 'ai') {
       const enabledNow = !chat.isEnabled;
       await D.updateChat(chat.id, { isEnabled: enabledNow });

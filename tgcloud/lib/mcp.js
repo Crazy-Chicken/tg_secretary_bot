@@ -216,7 +216,21 @@ async function mcpRequest(server, method, params = {}, options = {}) {
     await initializeMcp(server);
     return mcpRequest(server, method, params, { ...options, retry: false });
   }
-  if (!res.ok) {
+
+  // Google Workspace MCP sometimes returns HTTP 403 together with a valid
+  // JSON-RPC response (its own approval/quirk). Treat a valid JSON-RPC payload
+  // as a response instead of a transport error.
+  let jsonBody = null;
+  try {
+    jsonBody = JSON.parse(text);
+  } catch {
+    jsonBody = null;
+  }
+  const googleQuirk =
+    res.status === 403 &&
+    jsonBody &&
+    (jsonBody.result !== undefined || jsonBody.error);
+  if (!res.ok && !googleQuirk) {
     throw new McpError(text.slice(0, 300) || `MCP вернул HTTP ${res.status}`, {
       status: res.status,
     });
@@ -224,14 +238,10 @@ async function mcpRequest(server, method, params = {}, options = {}) {
 
   let messages;
   const contentType = String(res.headers.get('content-type') || '');
-  if (contentType.includes('text/event-stream')) {
-    messages = parseSse(text);
+  if (googleQuirk || !contentType.includes('text/event-stream')) {
+    messages = jsonBody;
   } else {
-    try {
-      messages = JSON.parse(text);
-    } catch {
-      messages = null;
-    }
+    messages = parseSse(text);
   }
   const response = findResponse(messages, id);
   if (!response) {

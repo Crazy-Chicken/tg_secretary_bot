@@ -7,24 +7,36 @@ function addUsage(total, usage) {
   total.out += Number(usage?.out || 0);
 }
 
+async function executeTool(binding, args) {
+  if (!binding) return 'Инструмент не найден.';
+  if (binding.kind === 'builtin') {
+    try {
+      return await binding.run(args);
+    } catch (e) {
+      return `Ошибка инструмента: ${String(e?.message || e)}`;
+    }
+  }
+  return callMcpTool(binding, args, { maxChars: 6000 });
+}
+
 /**
- * Runs a small tool-calling loop. The final assistant message must still be the
- * JSON reply expected by generateReply(); tools only enrich it with data.
+ * Runs a tool-calling loop. The final assistant message must still be the JSON
+ * reply expected by generateReply(); tools only enrich it with data.
  */
-export async function chatWithMcpTools(settings, {
+export async function chatWithTools(settings, {
   messages,
-  mcpTools,
-  mcpByName,
+  tools,
+  toolByName,
   ...options
 }) {
   const conversation = Array.isArray(messages) ? messages.slice() : [];
   const usage = { in: 0, out: 0 };
 
-  for (let round = 0; round < 4; round += 1) {
+  for (let round = 0; round < 5; round += 1) {
     const result = await chat(settings, {
       ...options,
       messages: conversation,
-      tools: mcpTools,
+      tools,
       toolChoice: 'auto',
       allowEmpty: true,
     });
@@ -44,28 +56,24 @@ export async function chatWithMcpTools(settings, {
       })),
     });
 
-    for (const call of result.toolCalls.slice(0, 3)) {
+    for (const call of result.toolCalls.slice(0, 4)) {
       let output = '';
-      const binding = mcpByName?.[call.name];
-      if (!binding) {
-        output = 'Инструмент не найден.';
-      } else {
+      const binding = toolByName?.[call.name];
+      try {
+        let args = {};
         try {
-          let args = {};
-          try {
-            args = call.arguments ? JSON.parse(call.arguments) : {};
-          } catch {
-            throw new Error('Аргументы инструмента не являются валидным JSON.');
-          }
-          output = await callMcpTool(binding, args);
-        } catch (e) {
-          output = `Ошибка инструмента: ${String(e?.message || e)}`;
+          args = call.arguments ? JSON.parse(call.arguments) : {};
+        } catch {
+          throw new Error('Аргументы инструмента не являются валидным JSON.');
         }
+        output = await executeTool(binding, args);
+      } catch (e) {
+        output = `Ошибка инструмента: ${String(e?.message || e)}`;
       }
       conversation.push({
         role: 'tool',
         tool_call_id: call.id,
-        content: clip(output, 4000),
+        content: clip(output, 6000),
       });
     }
   }
@@ -79,3 +87,6 @@ export async function chatWithMcpTools(settings, {
   addUsage(usage, final.usage);
   return { ...final, usage };
 }
+
+// Backwards-compatible name for older imports.
+export const chatWithMcpTools = chatWithTools;

@@ -12,7 +12,7 @@ import {
 } from './dialogs.js';
 import { generateReply } from './ai.js';
 import { transcribeVoice } from './voice.js';
-import { getMcpToolset } from './mcp.js';
+import { getAssistantToolset, getMemoryContext } from './assistant-tools.js';
 import { sendBusinessText } from './messaging.js';
 import {
   maybeLimitNotice,
@@ -238,14 +238,17 @@ export async function runUnansweredBatch({
     return { ok: false, reason: 'media', incoming: last, user };
   }
 
-  let mcp = { tools: [], byName: {} };
-  if (settings.mcpEnabled) {
-    try {
-      mcp = await getMcpToolset(user.id);
-    } catch (e) {
-      console.warn('failed to load MCP tools', e?.message || e);
-    }
+  // Built-in Telegram tools and optional MCP tools share one tool-calling loop.
+  // The assistant can search the owner's chats, create reminders, read the
+  // calendar and use long-term memory before producing its JSON reply.
+  const replyMode = chat.replyMode || settings.replyMode || 'assistant';
+  let toolset = { tools: [], byName: {} };
+  try {
+    toolset = await getAssistantToolset({ user, chat, settings });
+  } catch (e) {
+    console.warn('failed to load assistant tools', e?.message || e);
   }
+  const memories = await getMemoryContext(user.id, settings);
 
   let result;
   try {
@@ -283,9 +286,11 @@ export async function runUnansweredBatch({
         },
         history,
         webContext,
+        memories,
         forceReply,
-        mcpTools: mcp.tools,
-        mcpByName: mcp.byName,
+        replyMode,
+        tools: toolset.tools,
+        toolByName: toolset.byName,
       });
 
       const newer = await getUnansweredBatch(chat.id, {
@@ -306,6 +311,8 @@ export async function runUnansweredBatch({
     await updateIncomingClassification(message.id, {
       aiAction: result.action,
       topic: result.topic,
+      aiCategory: result.category || '',
+      aiConfidence: Number(result.confidence || 0),
       sentiment: result.sentiment,
       urgency: result.urgency,
       aiSummary: result.aiSummary,
@@ -329,8 +336,10 @@ export async function runUnansweredBatch({
       text: `Клиент: ${batchText(batch)}\n\nРешение AI: ${result.reason || result.aiSummary || 'нужен ответ владельца'}`,
       reason: result.reason || result.aiSummary || 'AI не уверен',
       fromName: last.fromName,
-      draft: result.reply,
+      draft: result.draft || result.reply,
       topic: result.topic,
+      category: result.category,
+      confidence: result.confidence,
       urgency: result.urgency,
       summary: result.aiSummary,
     });

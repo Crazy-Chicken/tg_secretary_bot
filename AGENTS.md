@@ -72,8 +72,13 @@ Key lib modules:
 | `lib/reply-runner.js` | One AI reply for a batch of unanswered incoming messages, with budgets, escalation, sending and web context. |
 | `lib/websearch.js` | Web search (Tavily/Brave/Serper), Open-Meteo weather, CBR currency, and formatting of search context. |
 | `lib/mcp.js` | User MCP servers (Streamable HTTP), JSON-RPC/SSE, tools/list, tools/call, sessions and tool cache. |
-| `lib/mcp-agent.js` | Tool-calling loop between OpenCode and MCP tools. |
+| `lib/mcp-agent.js` | Generic tool-calling loop between OpenCode, built-in Telegram tools and MCP tools. |
 | `lib/mcp-search.js` | Built-in keyless web search through Exa, Parallel and You.com MCP servers. |
+| `lib/assistant-tools.js` | Built-in Telegram tools: chat/message search, unread digest, stats, pause/resume, memory, reminders, calendar. |
+| `lib/memory.js` | Long-term facts per user, prompt formatting and management. |
+| `lib/reminders.js` | User reminders, natural-time parsing, due processing and notifications. |
+| `lib/calendar.js` | Read-only Google Calendar ICS fetch/parse and upcoming-event formatting. |
+| `lib/mcp-presets.js` | Curated MCP templates (Google Workspace, Exa, Notion, GitHub). |
 | `lib/voice.js` | Download Telegram voice notes and transcribe them with an audio-capable OpenCode model. |
 | `lib/retry.js` | Retry unanswered incoming after unpausing or via "Ответить на непрочитанное" (uses the same batch runner). |
 | `lib/catchup.js` | Catch-up of expired pauses. Runs through the admin-only `/cron` command from the external cron, or the manual admin button in an emergency; never on every user action. |
@@ -106,6 +111,28 @@ Business-specific rules that bite:
   skipped before the AI call; if the model returns `skip`, clear unread and do
   not send anything. The reply prompt must tell the model to answer all
   messages at once and to skip messages that need no reply.
+- Reply policy is per user (`user_settings.reply_mode`: `assistant`,
+  `secretary`, `observer`, `custom`) and can be overridden per chat
+  (`chats.reply_mode`, empty = inherit). `escalate_categories` is a CSV of
+  `info/task/smalltalk/greeting/personal/emotional/flirt/money/legal/complaint/
+  spam/unknown`; `confidence_threshold` is 0–100. The model returns `category`
+  and `confidence`; `ai.js` converts a planned reply to `escalate` when the
+  category is listed, confidence is below the threshold, or the mode is
+  `observer`. Spam is always `skip`. Escalation keeps the model text as
+  `draft`, never as a sent reply. `forceReply` (the `adm:ai` button) bypasses
+  this policy and the voice guard.
+- Built-in Telegram tools are independent of user MCP. `assistant-tools.js`
+  loads them when `settings.assistantToolsEnabled` is true and scopes every
+  query by `user.id`. Tools are read-only except pause/resume, memory and
+  reminders; they must never touch another user's chats/messages. MCP tools are
+  merged into the same loop when `settings.mcpEnabled` is true. The loop is
+  bounded (5 rounds, 4 calls per round) and tool results are untrusted data.
+- Memory is loaded into the reply prompt (`user_memories`, last 25 rows) only
+  when `assistantMemoryEnabled`. Reminders are processed by
+  `catchUpExpiredPauses` on `/cron`, independent of `autoRetryExpired`; they
+  send to the owner's bot chat and are marked `sent`. Google Calendar is
+  read-only ICS (`calendar_ics_url`), validated as HTTPS/public and never
+  exposed in UI/logs.
 - Web search has a global master switch (`settings.webSearchEnabled`), separate
   toggles `webSearchSpecialSources`, `webSearchMcpEnabled` and
   `webSearchProviderEnabled`, a selected provider
@@ -161,35 +188,47 @@ Business-specific rules that bite:
   schedule` is deliberately not used: it is unreliable and produced no runs
   for this repo). The workflow runs the admin-only `/cron` command via
   `tgcloud run` with `TGCLOUD_TOKEN`. `/cron` silently calls `lib/catchup.js`
-  to process expired pauses. This is intentionally the only automatic global
-  scan: do not add catch-up calls to `/start`, every message, or every menu
-  action. The manual "▶️ Догнать паузы" admin button is only for emergencies.
+  to process expired pauses **and due reminders** (`processDueReminders`);
+  reminders run even when `autoRetryExpired` is off. This is intentionally the
+  only automatic global scan: do not add catch-up calls to `/start`, every
+  message, or every menu action. The manual "▶️ Догнать паузы" admin button is
+  only for emergencies.
   No public endpoint and no bot token in GitHub are needed.
 - The initial admin is `settings.adminUserId` (migrated from the old project)
   or `APP.adminTelegramId` in `lib/config.js`. If neither is set and there are
   no users yet, the first user becomes admin to avoid a lockout. New users get
   the `limited` role.
 - `settings` is global (OpenCode key/model/base/voice model, default limits,
-  cron, context and pause presets, default reply reasoning/temperature, web-search master
-  switch, built-in-MCP-search toggle, special-sources toggle, provider toggle,
-  per-provider keys (`tavilyApiKey`/`braveApiKey`/`serperApiKey`), the default
-  user search setting, and the global user-MCP switch). Personal
+  cron, context and pause presets, default reply reasoning/temperature,
+  default reply mode/confidence/categories, built-in assistant-tool/memory/
+  reminder switches, web-search master switch, built-in-MCP-search toggle,
+  special-sources toggle, provider toggle, per-provider keys
+  (`tavilyApiKey`/`braveApiKey`/`serperApiKey`), the default user search
+  setting, and the global user-MCP switch). Personal
   style/schedule/notifications/retention, chosen context depth, AI-parameter
-  overrides and the nullable web-search preference live in `user_settings`. Use
+  overrides, reply mode/categories/confidence, assistant name, memory,
+  reminders, calendar ICS URL and the nullable web-search preference live in
+  `user_settings`; per-chat reply mode is `chats.reply_mode`. Use
   `getGlobalSettings` for admin/OpenCode and `getUserSettings` /
   `effectiveSettings` for personal screens and business replies.
   `effectiveSettings` uses personal context/reasoning/temperature when set,
   otherwise the admin default; for web search it combines the master switch,
   `personal.webSearchEnabled ?? global.webSearchDefaultEnabled`, and the key.
+  Admin screens: **🧠 Ассистент по умолчанию** (`adminassist:*`), **🧰
+  Инструменты** (`tools:*`), **🎛 Режим ответов** (`mode:*`, per-chat
+  `chatmode:*`), **🧠 Память** (`memory:*`), **⏰ Напоминания**
+  (`reminders:*`), **📅 Google Calendar** (`calendar:*`), **✨ Шаблоны MCP**
+  (`mcppreset:*`).
   The admin controls presets in **🛠 Общие настройки → 🧠 Пресеты контекста**
   (`adminctx:*`), defaults in **🛠 Общие настройки → 🎛 AI по умолчанию**
   (`adminai:*`), and web-search settings in
   **🛠 Общие настройки → 🌐 Веб-поиск** (`adminweb:*`). Users choose context
   (`ctx:*`), AI overrides (`uaip:*`) and web search (`web:toggle`).
 - Data isolation is by `app_user_id` on `connections`, `chats`, `messages`,
-  `ai_runs`, and `summaries`. Ordinary users may only access rows matching their
-  `users.id`; admins may inspect any user. Never add an unscoped list/stat query
-  for a user-facing screen.
+  `ai_runs`, `summaries`, `user_memories`, and `reminders`. Ordinary users may
+  only access rows matching their `users.id`; admins may inspect any user.
+  Never add an unscoped list/stat query for a user-facing screen. Built-in
+  tools must resolve every chat/message by both id and `app_user_id`.
 - `ai_runs` stores `app_user_id`, tokens, and approximate `cost_usd`. Check
   `checkUserBudget` before every AI call (replies, summaries, ask) and record the
   run. Role `unlimited`/`admin` bypasses both the user budget and the per-chat

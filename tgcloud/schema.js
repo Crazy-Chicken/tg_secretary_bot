@@ -36,6 +36,17 @@ export const settings = table('settings', {
   aiEnabled: boolean('ai_enabled').default(true),
   mcpEnabled: boolean('mcp_enabled').default(false),
 
+  // Built-in assistant capabilities. These are not MCP: they use the bot's
+  // own database (chats, messages, memories, reminders, calendar).
+  assistantToolsEnabled: boolean('assistant_tools_enabled').default(true),
+  assistantMemoryEnabled: boolean('assistant_memory_enabled').default(true),
+  assistantRemindersEnabled: boolean('assistant_reminders_enabled').default(true),
+  defaultReplyMode: text('default_reply_mode').default('assistant'),
+  defaultConfidenceThreshold: integer('default_confidence_threshold').default(55),
+  defaultEscalateCategories: text('default_escalate_categories').default(
+    'personal,emotional,flirt,money,legal,complaint,unknown',
+  ),
+
   tone: text('tone').default('friendly'),
   language: text('language').default('auto'),
   replyLength: text('reply_length').default('medium'),
@@ -117,6 +128,18 @@ export const users = table('users', {
 export const userSettings = table('user_settings', {
   userId: integer('user_id').primaryKey(),
   aiEnabled: boolean('ai_enabled').default(true),
+
+  assistantName: text('assistant_name').default('AI-секретарь'),
+  replyMode: text('reply_mode').default('assistant'),
+  escalateCategories: text('escalate_categories').default(
+    'personal,emotional,flirt,money,legal,complaint,unknown',
+  ),
+  confidenceThreshold: integer('confidence_threshold').default(55),
+  memoryEnabled: boolean('memory_enabled').default(true),
+  remindersEnabled: boolean('reminders_enabled').default(true),
+  telegramToolsEnabled: boolean('telegram_tools_enabled').default(true),
+  calendarIcsUrl: text('calendar_ics_url').default(''),
+  calendarDaysAhead: integer('calendar_days_ahead').default(14),
 
   tone: text('tone').default('friendly'),
   language: text('language').default('auto'),
@@ -205,6 +228,7 @@ export const chats = table('chats', {
   unreadCount: integer('unread_count').default(0),
 
   instructions: text('instructions').default(''),
+  replyMode: text('reply_mode').default(''),
   createdAt: integer('created_at').default(sql`(unixepoch())`),
   updatedAt: integer('updated_at').default(sql`(unixepoch())`),
 }, (t) => ({
@@ -232,6 +256,8 @@ export const messages = table('messages', {
 
   aiAction: text('ai_action').default(''),
   topic: text('topic').default(''),
+  aiCategory: text('ai_category').default(''),
+  aiConfidence: integer('ai_confidence').default(0),
   sentiment: text('sentiment').default(''),
   urgency: text('urgency').default(''),
   aiSummary: text('ai_summary').default(''),
@@ -299,6 +325,35 @@ export const mcpServers = table('mcp_servers', {
   updatedAt: integer('updated_at').default(sql`(unixepoch())`),
 }, (t) => ({
   userIdx: index('idx_mcp_user').on(t.appUserId),
+}));
+
+// Long-term facts the assistant is allowed to remember about the owner,
+// contacts or recurring preferences. Scoped by app_user_id.
+export const userMemories = table('user_memories', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  appUserId: integer('app_user_id').default(0),
+  kind: text('kind').default('fact'),
+  content: text('content').notNull(),
+  sourceChatId: integer('source_chat_id').default(0),
+  createdAt: integer('created_at').default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at').default(sql`(unixepoch())`),
+}, (t) => ({
+  userIdx: index('idx_memories_user').on(t.appUserId),
+}));
+
+// Reminders and follow-ups. The external /cron processes due rows.
+export const reminders = table('reminders', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  appUserId: integer('app_user_id').default(0),
+  chatId: integer('chat_id').default(0),
+  text: text('text').notNull(),
+  dueAt: integer('due_at').notNull(),
+  status: text('status').default('pending'), // pending | sent | cancelled
+  createdAt: integer('created_at').default(sql`(unixepoch())`),
+  sentAt: integer('sent_at').default(0),
+}, (t) => ({
+  userDueIdx: index('idx_reminders_user_due').on(t.appUserId, t.dueAt),
+  statusDueIdx: index('idx_reminders_status_due').on(t.status, t.dueAt),
 }));
 
 // Saved summaries, so the admin can return to the latest one.

@@ -9,6 +9,79 @@ import { nowSec } from './util.js';
 
 const SETTINGS_ID = 1;
 
+export const REPLY_MODES = {
+  assistant: {
+    label: 'Ассистент',
+    short: 'отвечает на вопросы и задачи',
+    description:
+      'Отвечает на вопросы, задачи, поиск, светскую беседу. Эскалирует личное, эмоции, флирт, деньги, юридические вопросы, жалобы и случаи, где не уверен.',
+  },
+  secretary: {
+    label: 'Секретарь',
+    short: 'только рутина, важное — владельцу',
+    description:
+      'Отвечает только на информационные вопросы и простые задачи. Всё личное, эмоциональное, денежное и важное сразу эскалирует.',
+  },
+  observer: {
+    label: 'Наблюдатель',
+    short: 'только эскалации с черновиком',
+    description:
+      'Сам не отвечает. Присылает владельцу эскалацию с готовым черновиком ответа, чтобы тот отправил или отредактировал.',
+  },
+  custom: {
+    label: 'Свои правила',
+    short: 'выбрать категории вручную',
+    description:
+      'Использует ваш список категорий для эскалации и порог уверенности.',
+  },
+};
+
+export const REPLY_CATEGORIES = {
+  info: 'Информация и вопросы',
+  task: 'Задачи и просьбы',
+  smalltalk: 'Светская беседа',
+  greeting: 'Приветствия',
+  personal: 'Личное',
+  emotional: 'Эмоции и поддержка',
+  flirt: 'Флирт и отношения',
+  money: 'Деньги и оплата',
+  legal: 'Юридические вопросы',
+  complaint: 'Жалобы и конфликты',
+  spam: 'Спам и реклама',
+  unknown: 'Неясное',
+};
+
+export const DEFAULT_ESCALATE_CATEGORIES =
+  'personal,emotional,flirt,money,legal,complaint,unknown';
+
+export function parseCategoryList(value) {
+  const raw = Array.isArray(value) ? value.join(',') : String(value || '');
+  const allowed = new Set(Object.keys(REPLY_CATEGORIES));
+  return [
+    ...new Set(
+      raw
+        .split(/[,\s]+/)
+        .map((v) => v.trim().toLowerCase())
+        .filter((v) => allowed.has(v)),
+    ),
+  ];
+}
+
+export function categoriesForMode(mode) {
+  if (mode === 'secretary') {
+    return 'personal,emotional,flirt,money,legal,complaint,greeting,smalltalk,unknown';
+  }
+  if (mode === 'observer') return Object.keys(REPLY_CATEGORIES).join(',');
+  if (mode === 'assistant') return DEFAULT_ESCALATE_CATEGORIES;
+  return '';
+}
+
+export function shouldEscalateCategory(settings, category) {
+  const cat = String(category || 'unknown');
+  const list = parseCategoryList(settings?.escalateCategories);
+  return list.includes(cat);
+}
+
 export async function getGlobalSettings() {
   let row = await db.select().from(settingsTable).where(eq(settingsTable.id, SETTINGS_ID)).get();
   if (!row) {
@@ -80,6 +153,16 @@ function personalDefaults(global) {
     : pausePresets[0];
   return {
     aiEnabled: true,
+    assistantName: 'AI-секретарь',
+    replyMode: global.defaultReplyMode || 'assistant',
+    escalateCategories:
+      global.defaultEscalateCategories || DEFAULT_ESCALATE_CATEGORIES,
+    confidenceThreshold: Number(global.defaultConfidenceThreshold ?? 55),
+    memoryEnabled: true,
+    remindersEnabled: true,
+    telegramToolsEnabled: true,
+    calendarIcsUrl: '',
+    calendarDaysAhead: 14,
     tone: global.tone || 'friendly',
     language: global.language || 'auto',
     replyLength: global.replyLength || 'medium',
@@ -178,6 +261,26 @@ export async function effectiveSettings(userId) {
     aiEnabled: Boolean(global.aiEnabled && personal.aiEnabled),
     globalAiEnabled: Boolean(global.aiEnabled),
     mcpEnabled: Boolean(global.mcpEnabled),
+    assistantToolsEnabled: Boolean(
+      (global.assistantToolsEnabled ?? true) &&
+        (personal.telegramToolsEnabled ?? true),
+    ),
+    assistantMemoryEnabled: Boolean(
+      (global.assistantMemoryEnabled ?? true) &&
+        (personal.memoryEnabled ?? true),
+    ),
+    assistantRemindersEnabled: Boolean(
+      (global.assistantRemindersEnabled ?? true) &&
+        (personal.remindersEnabled ?? true),
+    ),
+    replyMode: personal.replyMode || global.defaultReplyMode || 'assistant',
+    escalateCategories:
+      personal.escalateCategories ||
+      global.defaultEscalateCategories ||
+      DEFAULT_ESCALATE_CATEGORIES,
+    confidenceThreshold: Number(
+      personal.confidenceThreshold ?? global.defaultConfidenceThreshold ?? 55,
+    ),
     maxContextMessages: Number(
       personal.maxContextMessages ?? global.maxContextMessages ?? APP.maxContextMessages,
     ),

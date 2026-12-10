@@ -6,6 +6,8 @@ import {
   messages,
   aiRuns,
   summaries,
+  reminders,
+  userMemories,
   userSettings as userSettingsTable,
 } from '../schema.js';
 import { APP } from './config.js';
@@ -377,6 +379,8 @@ export async function updateIncomingClassification(id, patch) {
   for (const key of [
     'aiAction',
     'topic',
+    'aiCategory',
+    'aiConfidence',
     'sentiment',
     'urgency',
     'aiSummary',
@@ -552,6 +556,8 @@ export async function clearAllDialogData(appUserId = 0) {
   const uid = Number(appUserId || 0);
   await db.delete(messages).where(uid ? eq(messages.appUserId, uid) : sql`1 = 1`).run();
   await db.delete(summaries).where(uid ? eq(summaries.appUserId, uid) : sql`1 = 1`).run();
+  await db.delete(userMemories).where(uid ? eq(userMemories.appUserId, uid) : sql`1 = 1`).run();
+  await db.delete(reminders).where(uid ? eq(reminders.appUserId, uid) : sql`1 = 1`).run();
   await db
     .update(chats)
     .set({

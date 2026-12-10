@@ -8,7 +8,12 @@ import {
   ROLES,
   TONES,
 } from './config.js';
-import { providerApiKey } from './settings.js';
+import {
+  parseCategoryList,
+  providerApiKey,
+  REPLY_CATEGORIES,
+  REPLY_MODES,
+} from './settings.js';
 import {
   clip,
   esc,
@@ -93,11 +98,15 @@ export function mainScreen({
     : limits
       ? `день <b>${num(day.requests)}/${limitValue(limits.dailyRequests)}</b> · месяц <b>${money(month.cost)}/${limits.monthlyCost === -1 ? '∞' : money(limits.monthlyCost)}</b>`
       : '—';
+  const mode = REPLY_MODES[s.replyMode] || REPLY_MODES.assistant;
+  const escalateCount = parseCategoryList(s.escalateCategories).length;
 
-  const text = `<b>🤖 AI-секретарь</b>
+  const text = `<b>🤖 AI-ассистент</b>
 
 Роль: <b>${esc(role.label)}</b>
 Статус AI: ${status}
+Режим ответов: <b>${esc(mode.label)}</b> · ${mode.short}
+Эскалация: <b>${escalateCount}</b> категор. · порог уверенности <b>${Number(s.confidenceThreshold ?? 55)}%</b>
 ${modeWarning}Подключение: ${connText}
 Чатов: <b>${num(chatsCount)}</b> · Ждут ответа: <b>${num(waiting)}</b>
 Лимиты: ${limitText}
@@ -108,6 +117,7 @@ ${admin ? `Модель: <code>${esc(s.opencodeModel || '—')}</code>\nOpenCode
   const keyboard = [
     [btn(s.aiEnabled ? '⏸ Выключить AI' : '▶️ Включить AI', 'ai:toggle'), btn('📊 Статистика', 'stats:24h')],
     [btn(`💬 Чаты${waiting ? ` (${waiting})` : ''}`, 'chats:0'), btn('📝 Сводка', 'sum:menu')],
+    [btn(`🎛 Режим: ${mode.label}`, 'mode:menu'), btn('🧰 Инструменты', 'tools:menu')],
     [btn('✍️ Стиль ответов', 'style:menu'), btn('🕐 Расписание', 'work:menu')],
     [btn(`🧠 Контекст: ${num(s.maxContextMessages)}`, 'ctx:menu'), btn('🎛 AI-параметры', 'uaip:menu')],
     [btn(`🌐 Веб-поиск: ${s.webSearchEnabled ? (global?.webSearchApiKey ? 'вкл' : 'вкл, нет ключа') : 'выкл'}`, 'web:toggle'), btn('🧰 MCP', 'mcp:menu')],
@@ -119,6 +129,208 @@ ${admin ? `Модель: <code>${esc(s.opencodeModel || '—')}</code>\nOpenCode
   }
 
   return { text, keyboard };
+}
+
+function modeLabel(id) {
+  return REPLY_MODES[id]?.label || 'Наследуется';
+}
+
+export function assistantModeScreen({ s, chat = null }) {
+  const isChat = Boolean(chat);
+  const modeId = isChat ? chat.replyMode || '' : s.replyMode || 'assistant';
+  const mode = REPLY_MODES[modeId] || REPLY_MODES.assistant;
+  const categories = parseCategoryList(s.escalateCategories)
+    .map((id) => REPLY_CATEGORIES[id] || id)
+    .join(', ');
+  const backTo = isChat ? `chat:${chat.id}` : 'main';
+  const prefix = isChat ? `chatmode:set:${chat.id}` : 'mode:set';
+  const modeButtons = Object.entries(REPLY_MODES).map(([id, item]) =>
+    btn(`${check(modeId === id)}${item.label}`, `${prefix}:${id}`),
+  );
+  const rows = [];
+  for (let i = 0; i < modeButtons.length; i += 2) rows.push(modeButtons.slice(i, i + 2));
+  if (isChat) {
+    rows.unshift([
+      btn(`${check(!chat.replyMode)}Наследовать общий режим`, `chatmode:inherit:${chat.id}`),
+    ]);
+  }
+  rows.push([
+    btn('⚙️ Категории эскалации', isChat ? `chatmode:categories:${chat.id}` : 'mode:categories'),
+    btn(`🎯 Порог: ${Number(s.confidenceThreshold ?? 55)}%`, isChat ? `chatmode:confidence:${chat.id}` : 'mode:confidence'),
+  ]);
+  rows.push(back(backTo));
+  return {
+    text: `<b>🎛 Режим ответов${isChat ? ` · ${esc(chat.title || 'чат')}` : ''}</b>
+
+Сейчас: <b>${esc(isChat ? (chat.replyMode ? modeLabel(chat.replyMode) : 'наследуется') : mode.label)}</b>
+${mode.description}
+
+<b>Эскалировать категории:</b> ${esc(categories || 'нет')}
+<b>Порог уверенности:</b> ${Number(s.confidenceThreshold ?? 55)}%
+
+<i>«Ассистент» отвечает на вопросы, задачи и светскую беседу, а личное/деньги/юридическое эскалирует. «Секретарь» осторожнее. «Наблюдатель» только присылает черновики. В чате можно переопределить общий режим.</i>`,
+    keyboard: rows,
+  };
+}
+
+export function replyCategoriesScreen({ s, chat = null }) {
+  const selected = new Set(parseCategoryList(s.escalateCategories));
+  const isChat = Boolean(chat);
+  const prefix = isChat ? `chatmode:cat:${chat.id}` : 'mode:cat';
+  const entries = Object.entries(REPLY_CATEGORIES);
+  const rows = [];
+  for (let i = 0; i < entries.length; i += 2) {
+    rows.push(
+      entries.slice(i, i + 2).map(([id, label]) =>
+        btn(`${check(selected.has(id))}${label}`, `${prefix}:${id}`),
+      ),
+    );
+  }
+  rows.push([
+    btn('✅ Только важное', isChat ? `chatmode:catpreset:${chat.id}:important` : 'mode:catpreset:important'),
+    btn('🔄 Сбросить', isChat ? `chatmode:catpreset:${chat.id}:assistant` : 'mode:catpreset:assistant'),
+  ]);
+  rows.push(back(isChat ? `chatmode:menu:${chat.id}` : 'mode:menu'));
+  return {
+    text: `<b>⚙️ Категории эскалации</b>
+
+Отмеченные категории AI <b>не</b> отправляет сам — присылает вам эскалацию. Остальные может отвечать автоматически. «Спам» всегда пропускается.
+
+<i>Категории общие для всех чатов; в конкретном чате можно выбрать только режим.</i>`,
+    keyboard: rows,
+  };
+}
+
+export function confidenceScreen({ s, chat = null }) {
+  const isChat = Boolean(chat);
+  const current = Number(s.confidenceThreshold ?? 55);
+  const options = [30, 50, 60, 70, 85, 95];
+  return {
+    text: `<b>🎯 Порог уверенности</b>
+
+Сейчас: <b>${current}%</b>
+
+Если модель оценивает свою уверенность ниже порога, ответ не отправляется — приходит эскалация с черновиком. Чем ниже порог, тем больше AI отвечает сам; чем выше — тем чаще спрашивает вас.
+
+<i>Порог общий для всех чатов. В чате можно переопределить только режим.</i>`,
+    keyboard: [
+      options.slice(0, 3).map((n) =>
+        btn(`${check(current === n)}${n}%`, isChat ? `chatmode:conf:${chat.id}:${n}` : `mode:conf:${n}`),
+      ),
+      options.slice(3).map((n) =>
+        btn(`${check(current === n)}${n}%`, isChat ? `chatmode:conf:${chat.id}:${n}` : `mode:conf:${n}`),
+      ),
+      back(isChat ? `chatmode:menu:${chat.id}` : 'mode:menu'),
+    ],
+  };
+}
+
+export function assistantToolsScreen({ s, counts = {}, calendarSet = false, global = null }) {
+  return {
+    text: `<b>🧰 Инструменты ассистента</b>
+
+Встроенные Telegram-инструменты: <b>${s.assistantToolsEnabled ? 'включены' : 'выключены'}</b>
+Память: <b>${s.assistantMemoryEnabled ? 'включена' : 'выключена'}</b> · записей: <b>${num(counts.memories || 0)}</b>
+Напоминания: <b>${s.assistantRemindersEnabled ? 'включены' : 'выключены'}</b> · записей: <b>${num(counts.reminders || 0)}</b>
+Google Calendar: <b>${calendarSet ? 'подключён' : 'не подключён'}</b>
+Пользовательские MCP: <b>${global?.mcpEnabled ? 'доступны' : 'выключены администратором'}</b>
+
+<i>Инструменты дают AI доступ к вашим чатам, сообщениям, статистике, памяти, напоминаниям и календарю, чтобы он отвечал по реальным данным, а не выдумывал. Память и напоминания можно отключить.</i>`,
+    keyboard: [
+      [btn(`Встроенные инструменты: ${s.assistantToolsEnabled ? 'вкл' : 'выкл'}`, 'tools:toggle')],
+      [btn(`🧠 Память: ${s.assistantMemoryEnabled ? 'вкл' : 'выкл'}`, 'memory:menu'), btn(`⏰ Напоминания: ${s.assistantRemindersEnabled ? 'вкл' : 'выкл'}`, 'reminders:menu')],
+      [btn('📅 Google Calendar', 'calendar:menu'), btn('🧰 MCP и шаблоны', 'mcp:menu')],
+      back('main'),
+    ],
+  };
+}
+
+export function calendarScreen({ s, upcomingText = '', error = '' }) {
+  const url = String(s.calendarIcsUrl || '');
+  return {
+    text: `<b>📅 Google Calendar</b>
+
+Статус: <b>${url ? 'подключён' : 'не подключён'}</b>
+Дней вперёд: <b>${Number(s.calendarDaysAhead || 14)}</b>
+${error ? `\n⚠️ ${esc(clip(error, 300))}\n` : ''}${upcomingText ? `\n<b>Ближайшие события</b>\n${esc(upcomingText)}\n` : ''}
+<i>В Google Calendar откройте настройки календаря → «Интегрировать календарь» → скопируйте секретный адрес в формате iCal (.ics). Бот сможет читать события, но не изменять их. Адрес хранится в вашей настройке и не показывается полностью.</i>`,
+    keyboard: [
+      [btn(url ? '🔑 Изменить ICS-адрес' : '🔑 Добавить ICS-адрес', 'calendar:set')],
+      [btn('🔎 Проверить и показать', 'calendar:test'), btn(`📆 Дней: ${Number(s.calendarDaysAhead || 14)}`, 'calendar:days')],
+      ...(url ? [[btn('🗑 Отключить календарь', 'calendar:clear')]] : []),
+      back('tools:menu'),
+    ],
+  };
+}
+
+export function memoryScreen({ s, memories = [] }) {
+  const lines = memories.length
+    ? memories
+        .slice(0, 20)
+        .map((m) => `#${m.id} · <i>${esc(m.kind || 'факт')}</i> · ${esc(clip(m.content, 240))}`)
+        .join('\n')
+    : '<i>Память пока пуста.</i>';
+  return {
+    text: `<b>🧠 Память ассистента</b>
+
+Статус: <b>${s.assistantMemoryEnabled ? 'включена' : 'выключена'}</b>
+Записей: <b>${num(memories.length)}</b>
+
+${lines}
+
+<i>AI запоминает факты, когда вы просите «запомни…», и использует их в ответах. Можно добавить факт вручную или очистить память.</i>`,
+    keyboard: [
+      [btn(`Память: ${s.assistantMemoryEnabled ? 'вкл' : 'выкл'}`, 'memory:toggle')],
+      [btn('➕ Добавить факт', 'memory:add'), btn('🧹 Очистить память', 'memory:clear')],
+      back('tools:menu'),
+    ],
+  };
+}
+
+export function remindersScreen({ s, rows = [], timezone = 'Europe/Moscow' }) {
+  const pending = rows.filter((r) => r.status === 'pending');
+  const lines = rows.length
+    ? rows
+        .slice(0, 20)
+        .map((r) => {
+          const icon = r.status === 'pending' ? '⏳' : r.status === 'sent' ? '✅' : '⛔';
+          return `${icon} #${r.id} · ${esc(fmtDateTime(r.dueAt, timezone))}\n${esc(clip(r.text, 300))}`;
+        })
+        .join('\n\n')
+    : '<i>Напоминаний нет.</i>';
+  const cancelRows = pending
+    .slice(0, 8)
+    .map((r) => [btn(`❌ Отменить #${r.id}: ${shortName(r.text, 28)}`, `reminders:del:${r.id}`)]);
+  return {
+    text: `<b>⏰ Напоминания</b>
+
+Статус: <b>${s.assistantRemindersEnabled ? 'включены' : 'выключены'}</b>
+Ожидают: <b>${num(pending.length)}</b>
+
+${lines}
+
+<i>Напоминания приходят в этот чат. Внешний cron проверяет их раз в 30 минут. Можно попросить AI: «напомни завтра в 10:00 позвонить маме».</i>`,
+    keyboard: [
+      [btn(`Напоминания: ${s.assistantRemindersEnabled ? 'вкл' : 'выкл'}`, 'reminders:toggle')],
+      [btn('➕ Добавить напоминание', 'reminders:add')],
+      ...cancelRows,
+      back('tools:menu'),
+    ],
+  };
+}
+
+export function mcpTemplatesScreen({ templates = [] }) {
+  return {
+    text: `<b>✨ Шаблоны MCP</b>
+
+Готовые полезные серверы. После добавления откройте сервер и задайте заголовки авторизации.
+
+<i><b>Google Workspace</b> требует OAuth access token: его можно получить в Google Cloud / OAuth Playground с нужными scopes. Токен живёт ограниченное время, поэтому для постоянной работы нужен обновляемый токен или прокси. Для календаря проще использовать встроенный <b>Google Calendar (ICS)</b> в «Инструментах».</i>`,
+    keyboard: [
+      ...templates.map((t) => [btn(`${t.name} · ${t.badge || 'MCP'}`, `mcppreset:add:${t.id}`)]),
+      back('mcp:menu'),
+    ],
+  };
 }
 
 export function adminHomeScreen({
@@ -184,6 +396,7 @@ OpenCode: ${global.opencodeApiKey ? '✅ ключ сохранён' : '❌ кл�
 Пресеты контекста: <b>${esc(global.contextMessagePresets || '12,24,48,96')}</b>
 Пресеты паузы: <b>${esc(global.pauseMinuteOptions || '0,30,60,120')}</b>
 AI по умолчанию: <b>${reasoningLabel(global.replyReasoningEffort)} / ${Number(global.replyTemperature ?? 0.35).toFixed(2)}</b>
+Режим ассистента: <b>${esc(REPLY_MODES[global.defaultReplyMode]?.label || 'Ассистент')}</b> · порог ${Number(global.defaultConfidenceThreshold ?? 55)}%
 Веб-поиск: <b>${global.webSearchEnabled ? 'включён' : 'выключен'}</b> · ${webProviderLabel(global.webSearchProvider)} · ${global.webSearchApiKey ? 'ключ задан' : 'ключа нет'}
 MCP-инструменты: <b>${global.mcpEnabled ? 'включены' : 'выключены'}</b>
 
@@ -192,9 +405,38 @@ MCP-инструменты: <b>${global.mcpEnabled ? 'включены' : 'вы�
       [btn('👥 Пользователи', 'users:0'), btn('🌐 Общие лимиты', 'adminlimits:menu')],
       [btn('⚙️ OpenCode', 'oc:menu'), btn('🧠 Пресеты контекста', 'adminctx:menu')],
       [btn('⏸ Пресеты паузы', 'adminpause:menu'), btn('🎛 AI по умолчанию', 'adminai:menu')],
+      [btn('🧠 Ассистент по умолчанию', 'adminassist:menu')],
       [btn('🌐 Веб-поиск', 'adminweb:menu'), btn('🧰 MCP', 'adminmcp:menu')],
       [btn('▶️ Догнать паузы', 'admin:cron')],
       [btn('⬅️ К разделам', 'admin:home')],
+    ],
+  };
+}
+
+export function adminAssistantScreen({ global }) {
+  const mode = REPLY_MODES[global.defaultReplyMode] || REPLY_MODES.assistant;
+  return {
+    text: `<b>🧠 Ассистент по умолчанию</b>
+
+Режим ответов: <b>${esc(mode.label)}</b> · ${mode.short}
+Порог уверенности: <b>${Number(global.defaultConfidenceThreshold ?? 55)}%</b>
+Встроенные Telegram-инструменты: <b>${global.assistantToolsEnabled ?? true ? 'включены' : 'выключены'}</b>
+Память: <b>${global.assistantMemoryEnabled ?? true ? 'включена' : 'выключена'}</b>
+Напоминания: <b>${global.assistantRemindersEnabled ?? true ? 'включены' : 'выключены'}</b>
+
+<i>Это значения по умолчанию для новых пользователей и глобальные выключатели. Пользователь может изменить режим, память и напоминания у себя.</i>`,
+    keyboard: [
+      [btn(`${check(global.defaultReplyMode === 'assistant')}Ассистент`, 'adminassist:mode:assistant'), btn(`${check(global.defaultReplyMode === 'secretary')}Секретарь`, 'adminassist:mode:secretary')],
+      [btn(`${check(global.defaultReplyMode === 'observer')}Наблюдатель`, 'adminassist:mode:observer'), btn(`${check(global.defaultReplyMode === 'custom')}Свои правила`, 'adminassist:mode:custom')],
+      [
+        btn(`${check(global.defaultConfidenceThreshold === 30)}30%`, 'adminassist:conf:30'),
+        btn(`${check(global.defaultConfidenceThreshold === 55)}55%`, 'adminassist:conf:55'),
+        btn(`${check(global.defaultConfidenceThreshold === 70)}70%`, 'adminassist:conf:70'),
+        btn(`${check(global.defaultConfidenceThreshold === 85)}85%`, 'adminassist:conf:85'),
+      ],
+      [btn(`Инструменты: ${global.assistantToolsEnabled ?? true ? 'вкл' : 'выкл'}`, 'adminassist:tools'), btn(`Память: ${global.assistantMemoryEnabled ?? true ? 'вкл' : 'выкл'}`, 'adminassist:memory')],
+      [btn(`Напоминания: ${global.assistantRemindersEnabled ?? true ? 'вкл' : 'выкл'}`, 'adminassist:reminders')],
+      back('admin:global', '⬅️ К общим настройкам'),
     ],
   };
 }
@@ -366,7 +608,7 @@ export function mcpScreen({ servers = [], enabled = false }) {
 <i>MCP-серверы дают AI дополнительные инструменты: базы данных, API, поиск, календари и т.п. Инструменты вызываются автоматически, когда нужны для ответа. Добавляйте только доверенные серверы. Встроенные MCP-поисковики Exa, Parallel и You.com работают автоматически и не требуют добавления.</i>`,
     keyboard: [
       ...rows.map((row) => [row]),
-      [btn('➕ Добавить MCP-сервер', 'mcp:add')],
+      [btn('➕ Добавить MCP-сервер', 'mcp:add'), btn('✨ Шаблоны', 'mcppreset:menu')],
       back('main'),
     ],
   };
@@ -465,6 +707,7 @@ export function styleScreen(s) {
 Эмодзи: <b>${esc(EMOJIS[s.emoji]?.label || s.emoji)}</b>
 Обращение: <b>${esc(ADDRESS_FORMS[s.addressForm]?.label || s.addressForm)}</b>
 
+Имя ассистента: <b>${esc(s.assistantName || 'AI-секретарь')}</b>
 Подпись: ${s.signature ? esc(clip(s.signature, 120)) : '<i>не задана</i>'}
 Инструкции: ${s.instructions ? esc(clip(s.instructions, 140)) : '<i>не заданы</i>'}
 База знаний: ${s.knowledge ? esc(clip(s.knowledge, 140)) : '<i>пустая</i>'}
@@ -477,7 +720,8 @@ export function styleScreen(s) {
       [btn(`Тон: ${TONES[s.tone]?.label || '—'}`, 'style:tone'), btn(`Язык: ${LANGUAGES[s.language]?.label || '—'}`, 'style:lang')],
       [btn(`Длина: ${LENGTHS[s.replyLength]?.label || '—'}`, 'style:len'), btn(`Эмодзи: ${EMOJIS[s.emoji]?.label || '—'}`, 'style:emoji')],
       [btn(`Обращение: ${ADDRESS_FORMS[s.addressForm]?.label || '—'}`, 'style:addr'), btn('✍️ Подпись', 'style:sign')],
-      [btn('📌 Инструкции', 'style:instr'), btn('📚 База знаний', 'style:know')],
+      [btn(`🧑‍💼 Имя: ${shortName(s.assistantName || 'AI-секретарь', 18)}`, 'style:name'), btn('📌 Инструкции', 'style:instr')],
+      [btn('📚 База знаний', 'style:know')],
       [btn('↩️ Сбросить стиль', 'style:reset')],
       back('main'),
     ],
@@ -560,6 +804,9 @@ export function chatScreen({ s, chat, stats, recent, hasUnanswered }) {
     : paused
       ? `пауза до ${fmtDateTime(pausedUntil, s.timezone)}`
       : 'включён';
+  const modeLabelText = chat.replyMode
+    ? REPLY_MODES[chat.replyMode]?.label || chat.replyMode
+    : 'наследуется';
 
   const recentLines = (recent || [])
     .slice(-5)
@@ -572,7 +819,7 @@ export function chatScreen({ s, chat, stats, recent, hasUnanswered }) {
   const text = `<b>💬 ${esc(chat.title || 'Без имени')}</b>
 ${chat.username ? `@${esc(chat.username)} · ` : ''}ID <code>${chat.tgChatId}</code>
 
-AI: <b>${aiStatus}</b>
+AI: <b>${aiStatus}</b> · Режим: <b>${esc(modeLabelText)}</b>
 Непрочитанных: <b>${chat.unreadCount || 0}</b>
 Последняя активность: ${esc(fmtRelative(chat.lastMessageAt))}
 ${hasUnanswered ? '\n⚠️ <b>Есть сообщение без ответа AI.</b> Можно обработать его сейчас.' : ''}
@@ -596,6 +843,7 @@ ${recentLines ? `<b>Последние сообщения</b>\n${recentLines}` :
     [btn(chat.isEnabled ? '⏸ Выключить AI' : '▶️ Включить AI', `chat:ai:${chat.id}`), btn('⏸ Пауза 1 ч', `chat:pause:${chat.id}:60`)],
     [btn('⏸ Пауза 8 ч', `chat:pause:${chat.id}:480`), btn('▶️ Снять паузу', `chat:resume:${chat.id}`)],
     [btn('📝 Сводка за 7 дней', `chat:sum:${chat.id}`), btn('✏️ Инструкция', `chat:instr:${chat.id}`)],
+    [btn(`🎛 Режим: ${modeLabelText}`, `chat:mode:${chat.id}`)],
     [btn('🧹 Очистить историю', `chat:clear:${chat.id}`)],
     back('chats:0', '⬅️ К чатам'),
   );
@@ -1008,6 +1256,7 @@ export function dataScreen({ s, counts }) {
 Хранить историю сообщений: <b>${retentionLabel}</b>
 Чатов: <b>${num(counts.chatsCount)}</b> · Сообщений: <b>${num(counts.messagesCount)}</b>
 Сохранённых сводок: <b>${num(counts.summariesCount)}</b>
+Память: <b>${num(counts.memories)}</b> · Напоминания: <b>${num(counts.reminders)}</b>
 AI-вызовов за 24 часа: <b>${num(counts.aiCalls24h)}</b>
 
 <i>Бот хранит только те сообщения, которые получил после подключения. Старые диалоги Telegram не отдаёт. Настройка хранения применяется автоматически.</i>`,
@@ -1046,10 +1295,13 @@ export function helpScreen({ admin = false, backTo = 'main' } = {}) {
 
 <b>Что умеет</b>
 • Отвечать в личных чатах от вашего имени в выбранных чатах.
+• Работать в режимах «Ассистент», «Секретарь» и «Наблюдатель», а также по своим категориям эскалации.
+• Отвечать на вопросы и задачи, искать по вашим чатам и сообщениям, показывать непрочитанное и статистику.
+• Помнить факты, создавать напоминания и читать Google Calendar.
 • Держать стиль, язык, длину и подпись.
 • Учитывать инструкции и базу знаний.
 • Замолкать, когда вы отвечаете вручную.
-• Присылать эскалации и позволять ответить из бота.
+• Присылать эскалации с причиной, категорией, уверенностью и черновиком.
 • Делать сводки и статистику по диалогам.
 
 <b>Команды</b>
@@ -1058,6 +1310,11 @@ export function helpScreen({ admin = false, backTo = 'main' } = {}) {
 /summary — сводка
 /chats — диалоги
 /ask &lt;вопрос&gt; — вопрос по переписке
+/mode — режим ответов и эскалация
+/tools — инструменты, память, календарь
+/memory — память ассистента
+/remind &lt;когда&gt; &lt;текст&gt; — напоминание
+/reminders — список напоминаний
 /ai on|off — включить/выключить AI
 /limits — ${admin ? 'общие лимиты' : 'мои лимиты'}
 /reply &lt;id&gt; &lt;текст&gt; — ответить в чат

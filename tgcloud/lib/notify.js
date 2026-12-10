@@ -5,6 +5,7 @@ import { users as usersTable } from '../schema.js';
 import { APP } from './config.js';
 import { getHistory } from './dialogs.js';
 import { formatHistory } from './prompts.js';
+import { REPLY_CATEGORIES } from './settings.js';
 import { updateUser } from './users.js';
 import { clip, errorText, esc, nowSec } from './util.js';
 
@@ -47,6 +48,8 @@ export async function notifyEscalation({
   fromName,
   draft = '',
   topic = '',
+  category = '',
+  confidence = 0,
   urgency = '',
   summary = '',
 }) {
@@ -65,6 +68,8 @@ export async function notifyEscalation({
 
   const meta = [
     topic ? `Тема: ${esc(topic)}` : '',
+    category ? `Категория: ${esc(REPLY_CATEGORIES[category] || category)}` : '',
+    Number(confidence) ? `Уверенность: ${Number(confidence)}%` : '',
     urgency ? `Срочность: ${esc(urgency)}` : '',
   ].filter(Boolean).join(' · ');
   const draftText =
