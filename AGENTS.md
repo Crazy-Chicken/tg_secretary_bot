@@ -308,7 +308,9 @@ Business-specific rules that bite:
   (`mcppreset:*`), **📜 Журнал** (`journal:*`). User settings are grouped:
   `settings:behavior` (mode/style/schedule/context/AI params), `tools:menu`
   (tools/web/MCP/memory/reminders/tasks/calendar/journal), `assistant:menu`
-  (chat/work display/history), `web:menu`. Admin settings are grouped:
+  (work display/history; **does not start a chat**), `web:menu`. The main
+  **🤖 Ассистент** button opens this menu; a plain text message starts the
+  assistant chat. Admin settings are grouped:
   `admin:ai` (OpenCode/model params/context/pause presets) and
   `admin:integrations` (web search/MCP).
   The admin controls presets in **🛠 Общие настройки → 🧠 Пресеты контекста**
