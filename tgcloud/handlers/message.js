@@ -14,6 +14,7 @@ import { createReminder, parseReminderInput } from '../lib/reminders.js';
 import { createTask } from '../lib/tasks.js';
 import {
   appendAssistantMessage,
+  clearAssistantHistory,
   runOwnerAssistant,
 } from '../lib/owner-assistant.js';
 import { readDocument } from '../lib/documents.js';
@@ -959,6 +960,23 @@ export default async function (message) {
 
   const { cmd, args } = parseCommand(text);
 
+  // If the owner is on the Assistant menu and simply starts typing, treat it
+  // as the start of a chat instead of showing the generic menu hint again.
+  if (!cmd && state?.action === 'assistant_menu') {
+    await setAdminState(userId, 'owner_assistant', {});
+    await handleState({
+      state: { action: 'owner_assistant', data: {} },
+      text,
+      message,
+      user,
+      userSettings,
+      globalSettings,
+      adminChatId,
+      userId,
+    });
+    return;
+  }
+
   if (cmd === '/cron') {
     if (!admin) {
       await sendHint(adminChatId, '⚠️ Недостаточно прав.');
@@ -1054,10 +1072,26 @@ export default async function (message) {
   }
 
   if (cmd === '/assistant') {
+    const sub = String(args || '').toLowerCase();
+    if (sub === 'menu' || sub === 'settings') {
+      await setAdminState(userId, 'assistant_menu', {});
+      await F.sendAssistantMenu({ adminChatId, user });
+      return;
+    }
+    if (sub === 'work') {
+      await F.sendAssistantWorkScreen({ adminChatId, user });
+      return;
+    }
+    if (sub === 'clear') {
+      await clearAssistantHistory(user.id);
+      await sendHint(adminChatId, '🧹 История диалога с ассистентом очищена.');
+      await F.sendAssistantMenu({ adminChatId, user });
+      return;
+    }
     await setAdminState(userId, 'owner_assistant', {});
     await sendHint(
       adminChatId,
-      '🤖 <b>Ассистент на связи</b>\n\nНапишите запрос обычным сообщением. Я вижу чаты, сообщения, статистику, память, напоминания, задачи, календарь и MCP.\n\n/menu — выйти в панель.',
+      '🤖 <b>Ассистент на связи</b>\n\nНапишите запрос обычным сообщением. Я вижу чаты, сообщения, статистику, память, напоминания, задачи, календарь, документы и MCP.\n\n/menu — выйти в панель\n/assistant menu — настройки и показ работы',
     );
     return;
   }

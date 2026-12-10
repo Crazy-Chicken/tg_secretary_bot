@@ -401,6 +401,7 @@ async function route({ data, adminChatId, messageId, userId, user }) {
   if (root === 'assistant') {
     const action = parts[1] || 'menu';
     if (action === 'menu') {
+      await setAdminState(userId, 'assistant_menu', {});
       await F.sendAssistantMenu({ adminChatId, messageId, edit, user });
       return;
     }
@@ -416,7 +417,7 @@ async function route({ data, adminChatId, messageId, userId, user }) {
       await setAdminState(userId, 'owner_assistant', {});
       await api.sendMessage({
         chat_id: adminChatId,
-        text: '🤖 Ассистент на связи. Напишите запрос обычным сообщением.\n\nНапример: «что у меня в непрочитанном?», «напомни через час позвонить маме», «найди в переписке адрес офиса».\n\n/menu — выйти в панель.',
+        text: '🤖 Ассистент на связи. Напишите запрос обычным сообщением.\n\nНапример: «что у меня в непрочитанном?», «напомни через час позвонить маме», «найди в переписке адрес офиса».\n\n/menu — выйти в панель\n/assistant menu — настройки ассистента и показ работы',
         link_preview_options: { is_disabled: true },
       });
       return;
@@ -428,6 +429,7 @@ async function route({ data, adminChatId, messageId, userId, user }) {
     }
     if (action === 'clear') {
       await clearAssistantHistory(user.id);
+      await setAdminState(userId, 'assistant_menu', {});
       await F.sendAssistantMenu({ adminChatId, messageId, edit, user });
       return;
     }
@@ -436,6 +438,7 @@ async function route({ data, adminChatId, messageId, userId, user }) {
         adminChatId,
         '🤖 <b>Что умеет ассистент</b>\n\nМожет искать по чатам и сообщениям, показывать непрочитанное и статистику, ставить паузы, запоминать факты, создавать напоминания и задачи, читать Google Calendar, документы и фото, вызывать MCP.\n\nОткрыть чат: /assistant\nВыйти: /menu',
       );
+      await setAdminState(userId, 'assistant_menu', {});
       await F.sendAssistantMenu({ adminChatId, messageId, edit, user });
       return;
     }

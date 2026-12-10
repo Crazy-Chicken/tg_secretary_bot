@@ -117,7 +117,7 @@ ${admin ? `Модель: <code>${esc(s.opencodeModel || '—')}</code>\nOpenCode
   const keyboard = [
     [btn(s.aiEnabled ? '⏸ Выключить AI' : '▶️ Включить AI', 'ai:toggle'), btn('📊 Статистика', 'stats:24h')],
     [btn(`💬 Чаты${waiting ? ` (${waiting})` : ''}`, 'chats:0'), btn('📝 Сводка', 'sum:menu')],
-    [btn('🤖 Ассистент', 'assistant:menu'), btn('🎛 Поведение', 'settings:behavior')],
+    [btn('🤖 Ассистент', 'assistant:chat'), btn('🎛 Поведение', 'settings:behavior')],
     [btn('🧰 Возможности', 'tools:menu'), btn('🔔 Уведомления', 'notif:menu')],
     [btn('🗂 Данные', 'data:menu'), btn('💳 Мои лимиты', 'limits:me')],
     [btn('❓ Помощь', 'help')],
@@ -1551,6 +1551,7 @@ export function helpScreen({ admin = false, backTo = 'main' } = {}) {
 /chats — диалоги
 /ask &lt;вопрос&gt; — вопрос по переписке
 /assistant — чат с личным ассистентом
+/assistant menu — показ работы, история, настройки ассистента
 /mode — режим ответов и эскалация
 /tools — инструменты, память, календарь
 /memory — память ассистента
