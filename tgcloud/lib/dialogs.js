@@ -240,6 +240,9 @@ export async function insertMessage({
   text,
   media = '',
   mediaFileId = '',
+  mediaName = '',
+  mediaMime = '',
+  mediaSize = 0,
   fromUserId = 0,
   fromName = '',
   aiAction = '',
@@ -268,6 +271,9 @@ export async function insertMessage({
       text: clip(text, 4000),
       mediaType: media || '',
       mediaFileId: String(mediaFileId || ''),
+      mediaName: clip(mediaName || '', 300),
+      mediaMime: clip(mediaMime || '', 160),
+      mediaSize: Number(mediaSize || 0),
       fromUserId: Number(fromUserId || 0),
       fromName: clip(fromName, 200),
       aiAction,
@@ -288,12 +294,12 @@ export async function insertMessage({
   return rows?.[0]?.id || null;
 }
 
-export async function updateMessageText(messageId, text) {
+export async function updateMessageText(messageId, text, maxChars = 4000) {
   const id = Number(messageId);
   if (!id) return;
   await db
     .update(messages)
-    .set({ text: clip(text, 4000) })
+    .set({ text: clip(text, maxChars) })
     .where(eq(messages.id, id))
     .run();
 }

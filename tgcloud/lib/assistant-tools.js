@@ -1,9 +1,10 @@
-import { db } from 'sdk';
+import { api, db, InputFile } from 'sdk';
 import { and, desc, eq, like, or } from 'sdk/db';
 import { chats, messages, reminders, tasks, userMemories } from '../schema.js';
 import { getMcpToolset } from './mcp.js';
 import { listChats, statsChat, statsGlobal, updateChat } from './dialogs.js';
 import { formatCalendarEvents, upcomingEvents } from './calendar.js';
+import { buildDocument, readDocument } from './documents.js';
 import {
   addMemory,
   deleteMemory,
@@ -576,6 +577,97 @@ function buildBuiltins({ user, chat, settings }) {
     async (args) => {
       const ok = await cancelTask(args?.id, uid);
       return ok ? `Задача #${args.id} отменена.` : 'Задача не найдена.';
+    },
+  );
+
+  add(
+    fn(
+      'telegram_read_document',
+      'Прочитать документ из чата: PDF, DOCX, XLSX, PPTX, ODT/ODS/ODP, RTF, HTML, TXT, CSV, JSON и другие текстовые форматы.',
+      {
+        chat_id: { type: 'integer', description: 'ID чата.' },
+        query: { type: 'string', description: 'Название или username чата.' },
+        message_id: { type: 'integer', description: 'ID сообщения с документом; по умолчанию последний документ.' },
+      },
+    ),
+    async (args) => {
+      const target =
+        (args?.chat_id && (await userChat(uid, args.chat_id))) ||
+        (args?.query && (await findChat(uid, args))) ||
+        (currentChatId && (await userChat(uid, currentChatId)));
+      if (!target) return 'Чат не найден. Укажите chat_id или название.';
+      let message = null;
+      if (args?.message_id) {
+        message = await db
+          .select()
+          .from(messages)
+          .where(
+            and(
+              eq(messages.id, Number(args.message_id)),
+              eq(messages.chatId, target.id),
+              eq(messages.appUserId, uid),
+            ),
+          )
+          .get();
+      } else {
+        message = await db
+          .select()
+          .from(messages)
+          .where(
+            and(
+              eq(messages.chatId, target.id),
+              eq(messages.appUserId, uid),
+              eq(messages.mediaType, 'document'),
+              eq(messages.isDeleted, false),
+            ),
+          )
+          .orderBy(desc(messages.id))
+          .get();
+      }
+      if (!message?.mediaFileId) return 'Документ не найден.';
+      try {
+        const bytes = await api.getFileContent(message.mediaFileId);
+        const result = await readDocument({
+          bytes,
+          name: message.mediaName,
+          mime: message.mediaMime,
+          maxChars: 20000,
+        });
+        return textResult(
+          `Документ «${message.mediaName || 'файл'}» (${result.kind}):\n${result.text}`,
+        );
+      } catch (e) {
+        return `Не удалось прочитать документ: ${e?.message || e}`;
+      }
+    },
+  );
+
+  add(
+    fn(
+      'telegram_create_document',
+      'Создать документ из текста и отправить его владельцу в чат с ботом. Поддерживаются TXT, MD, CSV, JSON, HTML, RTF, DOCX, XLSX и PDF (PDF — латиница).',
+      {
+        name: { type: 'string', description: 'Имя файла с расширением, например report.docx.' },
+        content: { type: 'string', description: 'Текст документа.' },
+      },
+    ),
+    async (args) => {
+      const rawName = String(args?.name || '').trim() || 'document.txt';
+      const name = /\.[a-z0-9]{2,6}$/i.test(rawName) ? rawName : `${rawName}.txt`;
+      try {
+        const built = buildDocument({
+          name,
+          content: String(args?.content || ''),
+        });
+        await api.sendDocument({
+          chat_id: Number(user.tgId),
+          document: new InputFile(built.bytes, name, { type: built.mime }),
+          caption: `Документ от ассистента: ${name}`,
+        });
+        return `Документ «${name}» отправлен в чат с ботом.`;
+      } catch (e) {
+        return `Не удалось создать документ: ${e?.message || e}`;
+      }
     },
   );
 

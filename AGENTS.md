@@ -80,6 +80,8 @@ Key lib modules:
 | `lib/reminders.js` | User reminders, natural-time parsing, due processing and notifications. |
 | `lib/tasks.js` | Owner task list; a task with a due date also creates/cancels a reminder. |
 | `lib/calendar.js` | Read-only Google Calendar ICS fetch/parse and upcoming-event formatting. |
+| `lib/documents.js` | Read/write TXT/MD/CSV/JSON/XML/HTML/RTF/DOCX/XLSX/PPTX/ODF/PDF; local extraction, 15 MB cap. |
+| `lib/fflate.js` | Vendored fflate 0.8.2 (MIT) for pure-JS ZIP/DEFLATE; the runtime has no `DecompressionStream`. |
 | `lib/mcp-presets.js` | Curated MCP templates (Google Workspace, Exa, Notion, GitHub). |
 | `lib/voice.js` | Download Telegram voice notes and transcribe them with an audio-capable OpenCode model. |
 | `lib/retry.js` | Retry unanswered incoming after unpausing or via "Ответить на непрочитанное" (uses the same batch runner). |
@@ -185,6 +187,20 @@ Business-specific rules that bite:
   in `reasoning_content` with empty `content`, which was misread as a failed
   transcription. If transcription fails, the media-only fallback escalates to
   the owner. Replies are text.
+- Documents are stored with `messages.mediaName/mediaMime/mediaSize`.
+  `reply-runner` downloads incoming business documents (max 15 MB) and converts
+  them to text via `lib/documents.js` before the AI call; the extracted text is
+  capped and passed as `documentContext` (not only through the 700-char history
+  formatter). PDF/DOCX/XLSX/PPTX/ODF are parsed locally. `lib/fflate.js` is a
+  vendored MIT library because Serverless has no `DecompressionStream`/`Blob`.
+  Owner documents in the private chat are read in `handlers/message.js` and
+  automatically open the owner assistant chat. `telegram_read_document` and
+  `telegram_create_document` are owner-only tools; document creation sends an
+  `InputFile` to the owner's bot chat. PDF creation is Latin-only (no Unicode
+  Type0 font embedding). PDF reading is best-effort (FlateDecode streams and
+  `Tj`/`TJ`); complex PDFs, scans and unusual encodings may not extract and
+  then fall back to escalation. Never send raw file bytes to an external
+  service.
 - Escalation cards offer both manual reply (`adm:reply`) and an AI reply
   (`adm:ai`). The AI path calls `retryUnread` with `includeEscalated` and
   `forceReply`, so escalated messages are included and the model is told to

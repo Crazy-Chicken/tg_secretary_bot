@@ -234,6 +234,7 @@ export function assistantToolsScreen({ s, counts = {}, calendarSet = false, glob
 Память: <b>${s.assistantMemoryEnabled ? 'включена' : 'выключена'}</b> · записей: <b>${num(counts.memories || 0)}</b>
 Напоминания: <b>${s.assistantRemindersEnabled ? 'включены' : 'выключены'}</b> · записей: <b>${num(counts.reminders || 0)}</b>
 Задачи: <b>${num(counts.tasks || 0)}</b> открытых
+Документы: чтение и создание <b>DOCX, XLSX, PDF, RTF, HTML, TXT</b>
 Google Calendar: <b>${calendarSet ? 'подключён' : 'не подключён'}</b>
 Пользовательские MCP: <b>${global?.mcpEnabled ? 'доступны' : 'выключены администратором'}</b>
 

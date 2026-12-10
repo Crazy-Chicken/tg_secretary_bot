@@ -268,6 +268,9 @@ export function mediaFileId(message) {
 }
 
 export function displayText(message) {
+  if (message?.document?.file_name) {
+    return `[документ: ${message.document.file_name}]`;
+  }
   return rawText(message) || MEDIA_LABELS[mediaType(message)] || '[сообщение]';
 }
 

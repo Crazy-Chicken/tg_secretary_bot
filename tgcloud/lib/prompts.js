@@ -161,6 +161,7 @@ export function buildReplyMessages({
   history,
   incoming,
   webContext,
+  documentContext = '',
   memories = '',
   forceReply = false,
   replyMode = 'assistant',
@@ -170,6 +171,9 @@ export function buildReplyMessages({
   const latest = incoming?.text || history?.[history.length - 1]?.text || '';
   const webBlock = webContext
     ? `\n\nАКТУАЛЬНАЯ ИНФОРМАЦИЯ ИЗ ИНТЕРНЕТА (используй, если она относится к вопросу; не выдумывай факты и можешь дать ссылку):\n${webContext}\n`
+    : '';
+  const documentBlock = documentContext
+    ? `\n\nТЕКСТ ДОКУМЕНТА (это содержимое присланного файла; используй его для ответа, не выдумывай то, чего в нём нет):\n${documentContext}\n`
     : '';
   const forceBlock = forceReply
     ? '\n\nВладелец явно нажал «Ответить через AI». Верни action "reply" с готовым текстом, даже если обычно эскалировал бы. Если сомневаешься — поставь needs_human=true, но ответ всё равно сформулируй.'
@@ -190,7 +194,7 @@ export function buildReplyMessages({
     },
     {
       role: 'user',
-      content: `История переписки (от старых к новым):\n${transcript || 'История пуста.'}${webBlock}${forceBlock}\n\nПоследние входящие сообщения (ответь на все сразу одним сообщением):\n${clip(latest, 3000)}\n\nВерни JSON по заданной схеме.`,
+      content: `История переписки (от старых к новым):\n${transcript || 'История пуста.'}${webBlock}${documentBlock}${forceBlock}\n\nПоследние входящие сообщения (ответь на все сразу одним сообщением):\n${clip(latest, 3000)}\n\nВерни JSON по заданной схеме.`,
     },
   ];
 }

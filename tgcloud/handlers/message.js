@@ -12,7 +12,11 @@ import { catchUpExpiredPauses } from '../lib/catchup.js';
 import { addMemory } from '../lib/memory.js';
 import { createReminder, parseReminderInput } from '../lib/reminders.js';
 import { createTask } from '../lib/tasks.js';
-import { runOwnerAssistant } from '../lib/owner-assistant.js';
+import {
+  appendAssistantMessage,
+  runOwnerAssistant,
+} from '../lib/owner-assistant.js';
+import { readDocument } from '../lib/documents.js';
 import { validateCalendarUrl } from '../lib/calendar.js';
 import * as D from '../lib/dialogs.js';
 import * as F from '../lib/flows.js';
@@ -141,6 +145,104 @@ async function manualReply({ adminChatId, chatRef, text, user }) {
     });
   } catch (e) {
     await sendHint(adminChatId, `⚠️ Не удалось отправить: ${esc(errorText(e))}`);
+  }
+}
+
+async function handleOwnerDocument({
+  message,
+  user,
+  state,
+  adminChatId,
+  userId,
+  globalSettings,
+}) {
+  const doc = message.document;
+  if (!doc?.file_id) {
+    await sendHint(adminChatId, '⚠️ Не удалось получить документ.');
+    return;
+  }
+  if (state && state.action !== 'owner_assistant') {
+    await sendHint(
+      adminChatId,
+      '⚠️ Сейчас бот ждёт текстовый ввод. Завершите его командой /cancel и отправьте документ снова.',
+    );
+    return;
+  }
+  const name = doc.file_name || 'документ';
+  const size = Number(doc.file_size || 0);
+  if (size > 15 * 1024 * 1024) {
+    await sendHint(adminChatId, '⚠️ Документ больше 15 МБ — такой файл не обрабатывается.');
+    return;
+  }
+  await api.sendChatAction({ chat_id: adminChatId, action: 'typing' }).catch(() => {});
+  const started = Date.now();
+  try {
+    const bytes = await api.getFileContent(doc.file_id);
+    const result = await readDocument({
+      bytes,
+      name,
+      mime: doc.mime_type || '',
+      maxChars: 60000,
+    });
+    await D.recordAiRun({
+      appUserId: user.id,
+      kind: 'document',
+      model: 'local-document-reader',
+      latencyMs: Date.now() - started,
+      ok: true,
+    });
+    const clipped =
+      result.text.length > 15000
+        ? `${result.text.slice(0, 15000)}\n…[текст обрезан]`
+        : result.text;
+    const caption = String(message.caption || '').trim();
+    await appendAssistantMessage(
+      user.id,
+      'user',
+      `Документ «${name}» (${result.kind}, ${result.chars} символов)${caption ? `\nПодпись: ${caption}` : ''}:\n${clipped}`,
+    );
+    await setAdminState(userId, 'owner_assistant', {});
+    const settings = await effectiveSettings(user.id);
+    const response = await runOwnerAssistant({
+      user,
+      settings,
+      global: globalSettings,
+      text: caption
+        ? `Владелец прислал документ с подписью: «${caption}». Кратко опиши документ и ответь на подпись, если это вопрос.`
+        : 'Кратко опиши, что это за документ, и предложи, что с ним можно сделать.',
+    });
+    if (response.ok) {
+      await api.sendMessage({
+        chat_id: adminChatId,
+        text: `📄 <b>${esc(name)}</b>\n\n${esc(response.text)}`,
+        parse_mode: 'HTML',
+        link_preview_options: { is_disabled: true },
+        reply_markup: {
+          inline_keyboard: [[
+            { text: '🧹 Очистить', callback_data: 'assistant:clear' },
+            { text: '🏠 Выйти', callback_data: 'assistant:exit' },
+          ]],
+        },
+      });
+    } else {
+      await sendHint(
+        adminChatId,
+        `📄 Документ прочитан: <b>${esc(name)}</b>, ${result.chars} символов. Задайте вопрос в чате с ассистентом.`,
+      );
+    }
+  } catch (e) {
+    await D.recordAiRun({
+      appUserId: user.id,
+      kind: 'document',
+      model: 'local-document-reader',
+      latencyMs: Date.now() - started,
+      ok: false,
+      error: e?.message || String(e),
+    });
+    await sendHint(
+      adminChatId,
+      `⚠️ Не удалось прочитать документ: ${esc(errorText(e))}\n\nПоддерживаются TXT, MD, CSV, JSON, XML, HTML, RTF, DOCX, XLSX, PPTX, ODT/ODS/ODP и PDF.`,
+    );
   }
 }
 
@@ -674,6 +776,19 @@ export default async function (message) {
   }
 
   const state = await getAdminState(userId);
+
+  if (message.document) {
+    await handleOwnerDocument({
+      message,
+      user,
+      state,
+      adminChatId,
+      userId,
+      globalSettings,
+    });
+    return;
+  }
+
   const { cmd, args } = parseCommand(text);
 
   if (cmd === '/cron') {

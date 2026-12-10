@@ -36,7 +36,7 @@ export async function clearAssistantHistory(appUserId) {
   return Number(result?.rowsAffected || 0);
 }
 
-async function appendMessage(appUserId, role, content) {
+export async function appendAssistantMessage(appUserId, role, content) {
   const text = clip(String(content || '').trim(), 8000);
   if (!text) return;
   await db
@@ -173,8 +173,8 @@ export async function runOwnerAssistant({ user, settings, global = null, text })
     latencyMs: Date.now() - started,
     ok: true,
   });
-  await appendMessage(uid, 'user', question);
-  await appendMessage(uid, 'assistant', reply);
+  await appendAssistantMessage(uid, 'user', question);
+  await appendAssistantMessage(uid, 'assistant', reply);
   return {
     ok: true,
     text: reply,

@@ -6,12 +6,14 @@ import {
   getChatById,
   getHistory,
   getUnansweredBatch,
+  recordAiRun,
   updateChat,
   updateIncomingClassification,
   updateMessageText,
 } from './dialogs.js';
 import { generateReply } from './ai.js';
 import { transcribeVoice } from './voice.js';
+import { readDocument } from './documents.js';
 import { getAssistantToolset, getMemoryContext } from './assistant-tools.js';
 import { sendBusinessText } from './messaging.js';
 import {
@@ -96,7 +98,10 @@ function cleanWebQuery(text) {
 
 export function webQuery(batch) {
   const messages = (batch || []).filter(
-    (m) => !isMediaOnly(m) && !isNoReplyMessage(m),
+    (m) =>
+      !isMediaOnly(m) &&
+      !isNoReplyMessage(m) &&
+      m.mediaType !== 'document',
   );
   const cleaned = messages.map((m) => cleanWebQuery(m.text)).filter(Boolean);
   if (!cleaned.length) return '';
@@ -206,6 +211,70 @@ export async function runUnansweredBatch({
     }
   }
 
+  // Documents are downloaded and converted to text before the AI call. The
+  // text is stored on the message so later replies and summaries can use it.
+  const documents = batch
+    .filter(
+      (m) =>
+        m.mediaType === 'document' &&
+        m.mediaFileId &&
+        (!String(m.text || '').trim() || /^\s*\[.*\]\s*$/.test(String(m.text || ''))),
+    )
+    .slice(0, 2);
+  for (const doc of documents) {
+    const started = Date.now();
+    try {
+      const info = await api.getFile({ file_id: doc.mediaFileId });
+      const size = Number(info?.file_size || doc.mediaSize || 0);
+      if (size > 15 * 1024 * 1024) {
+        throw new Error('Документ больше 15 МБ.');
+      }
+      const bytes = await api.getFileContent(doc.mediaFileId);
+      const result = await readDocument({
+        bytes,
+        name: doc.mediaName,
+        mime: doc.mediaMime,
+        maxChars: 60000,
+      });
+      const title = doc.mediaName || 'документ';
+      doc.text = `[документ: ${title}]\n${result.text}`;
+      await updateMessageText(doc.id, doc.text, 24000);
+      await recordAiRun({
+        appUserId: user.id,
+        connectionId: connection?.id,
+        chatId: chat.id,
+        kind: 'document',
+        model: 'local-document-reader',
+        latencyMs: Date.now() - started,
+        ok: true,
+      });
+    } catch (e) {
+      await recordAiRun({
+        appUserId: user.id,
+        connectionId: connection?.id,
+        chatId: chat.id,
+        kind: 'document',
+        model: 'local-document-reader',
+        latencyMs: Date.now() - started,
+        ok: false,
+        error: e?.message || String(e),
+      });
+      console.warn('document extraction failed', e?.message || e);
+    }
+  }
+
+  const documentContext = clip(
+    batch
+      .filter(
+        (m) =>
+          m.mediaType === 'document' &&
+          /^\[документ:/i.test(String(m.text || '')),
+      )
+      .map((m) => String(m.text || ''))
+      .join('\n\n'),
+    12000,
+  );
+
   // A voice note can turn out to be a simple closing after transcription.
   if (!forceReply && batch.every(isNoReplyMessage)) {
     for (const message of batch) {
@@ -293,6 +362,7 @@ export async function runUnansweredBatch({
         },
         history,
         webContext,
+        documentContext,
         memories,
         forceReply,
         replyMode,
