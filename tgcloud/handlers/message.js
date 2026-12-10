@@ -19,6 +19,7 @@ import {
 } from '../lib/owner-assistant.js';
 import { readDocument } from '../lib/documents.js';
 import { describeImage } from '../lib/vision.js';
+import { describeMessageContext } from '../lib/telegram-context.js';
 import { markdownForTelegram } from '../lib/markdown.js';
 import { validateCalendarUrl } from '../lib/calendar.js';
 import * as D from '../lib/dialogs.js';
@@ -200,13 +201,14 @@ async function handleOwnerDocument({
         ? `${result.text.slice(0, 15000)}\n…[текст обрезан]`
         : result.text;
     const caption = String(message.caption || '').trim();
+    const settings = await effectiveSettings(user.id);
+    const context = describeMessageContext(message, settings.timezone);
     await appendAssistantMessage(
       user.id,
       'user',
-      `Документ «${name}» (${result.kind}, ${result.chars} символов)${caption ? `\nПодпись: ${caption}` : ''}:\n${clipped}`,
+      `${context ? `${context}\n\n` : ''}Документ «${name}» (${result.kind}, ${result.chars} символов)${caption ? `\nПодпись: ${caption}` : ''}:\n${clipped}`,
     );
     await setAdminState(userId, 'owner_assistant', {});
-    const settings = await effectiveSettings(user.id);
     const response = await runOwnerAssistant({
       user,
       settings,
@@ -276,10 +278,11 @@ async function handleOwnerPhoto({
       chatId: 0,
     });
     const caption = String(message.caption || '').trim();
+    const context = describeMessageContext(message, settings.timezone);
     await appendAssistantMessage(
       user.id,
       'user',
-      `Фото${caption ? `\nПодпись: ${caption}` : ''}:\n${description}`,
+      `${context ? `${context}\n\n` : ''}Фото${caption ? `\nПодпись: ${caption}` : ''}:\n${description}`,
     );
     await setAdminState(userId, 'owner_assistant', {});
     const response = await runOwnerAssistant({
@@ -548,6 +551,8 @@ async function handleState({
 
     case 'owner_assistant': {
       const settings = await effectiveSettings(user.id);
+      const messageContext = describeMessageContext(message, settings.timezone);
+      const requestText = messageContext ? `${messageContext}\n\n${text}` : text;
       const workMode = ['off', 'status', 'tools'].includes(settings.assistantWorkMode)
         ? settings.assistantWorkMode
         : 'status';
@@ -687,7 +692,7 @@ async function handleState({
         user,
         settings,
         global: globalSettings,
-        text,
+        text: requestText,
         onProgress,
         onDelta,
       });

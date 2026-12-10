@@ -245,6 +245,8 @@ export async function insertMessage({
   mediaName = '',
   mediaMime = '',
   mediaSize = 0,
+  replyContext = '',
+  forwardContext = '',
   fromUserId = 0,
   fromName = '',
   aiAction = '',
@@ -276,6 +278,8 @@ export async function insertMessage({
       mediaName: clip(mediaName || '', 300),
       mediaMime: clip(mediaMime || '', 160),
       mediaSize: Number(mediaSize || 0),
+      replyContext: clip(replyContext || '', 1200),
+      forwardContext: clip(forwardContext || '', 1200),
       fromUserId: Number(fromUserId || 0),
       fromName: clip(fromName, 200),
       aiAction,
@@ -489,7 +493,10 @@ export function batchText(batch) {
   return (batch || [])
     .map((m, index) => {
       const who = m.fromName ? `${m.fromName}: ` : '';
-      return `${index + 1}. ${who}${clip(m.text || '[сообщение]', 1200)}`;
+      const context = [m.forwardContext, m.replyContext]
+        .filter(Boolean)
+        .join(' · ');
+      return `${index + 1}. ${context ? `[${clip(context, 500)}] ` : ''}${who}${clip(m.text || '[сообщение]', 1200)}`;
     })
     .join('\n');
 }

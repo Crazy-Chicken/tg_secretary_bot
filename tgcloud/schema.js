@@ -262,6 +262,8 @@ export const messages = table('messages', {
   mediaName: text('media_name').default(''),
   mediaMime: text('media_mime').default(''),
   mediaSize: integer('media_size').default(0),
+  replyContext: text('reply_context').default(''),
+  forwardContext: text('forward_context').default(''),
   fromUserId: integer('from_user_id').default(0),
   fromName: text('from_name').default(''),
 

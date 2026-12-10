@@ -15,6 +15,7 @@ import {
 import { sendBusinessText } from '../lib/messaging.js';
 import { maybeLimitNotice, maybeNotifyError, notifyAiReply } from '../lib/notify.js';
 import { runUnansweredBatch } from '../lib/reply-runner.js';
+import { describeForward, describeReply } from '../lib/telegram-context.js';
 import {
   clip,
   displayText,
@@ -91,6 +92,8 @@ export default async function (message) {
     message.from?.username ||
     '';
   const storedText = raw || displayText(message);
+  const replyContext = describeReply(message, settings.timezone);
+  const forwardContext = describeForward(message, settings.timezone);
 
   const insertedId = await insertMessage({
     appUserId: user.id,
@@ -105,6 +108,8 @@ export default async function (message) {
     mediaName: message.document?.file_name || '',
     mediaMime: message.document?.mime_type || '',
     mediaSize: message.document?.file_size || 0,
+    replyContext,
+    forwardContext,
     fromUserId: message.from?.id || 0,
     fromName,
     createdAt: message.date || nowSec(),

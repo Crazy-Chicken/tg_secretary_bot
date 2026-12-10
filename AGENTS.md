@@ -87,7 +87,8 @@ Key lib modules:
 | `lib/mcp-presets.js` | Curated MCP templates (Google Workspace, Exa, Notion, GitHub). |
 | `lib/voice.js` | Download Telegram voice notes and transcribe them with an audio-capable OpenCode model. |
 | `lib/vision.js` | Download Telegram photos and describe/OCR them with a vision-capable OpenCode model (`visionModel`). |
-| `lib/markdown.js` | Safe Markdown → Telegram HTML renderer (bold/italic/code/lists/quotes/links/spoilers; no tables). |
+| `lib/markdown.js` | Safe Markdown → Telegram HTML renderer (bold/italic/code/lists/quotes/links/spoilers/tables as pre). |
+| `lib/telegram-context.js` | Reply-to quotes and forwarded-message source/date/ID context for business and owner chats. |
 | `lib/retry.js` | Retry unanswered incoming after unpausing or via "Ответить на непрочитанное" (uses the same batch runner). |
 | `lib/catchup.js` | Catch-up of expired pauses. Runs through the admin-only `/cron` command from the external cron, or the manual admin button in an emergency; never on every user action. |
 | `lib/messaging.js` | Send on behalf of the business account and persist the message. |
@@ -237,6 +238,14 @@ Business-specific rules that bite:
   controls only business AI replies: when false, the reply prompt forbids
   Markdown and `sendBusinessText` does not convert it. Owner assistant,
   summaries and `/ask` always render Markdown.
+- Reply/forward context is resolved by `lib/telegram-context.js`:
+  `reply_to_message` becomes a quoted author/text/media block and
+  `forward_origin`/legacy forward fields become a "Переслано от …" source
+  block. Business messages store `reply_context`/`forward_context` and both
+  `batchText` and `formatHistory` include them. The owner assistant prepends
+  `describeMessageContext()` to its request, including for forwarded photos and
+  documents. Never attribute a forwarded author's words to the current
+  customer/owner.
 - Owner assistant progress (`user_settings.assistant_work_mode`:
   `off`/`status`/`tools`) edits a single message while tools run and can keep a
   separate work-log message. The owner assistant uses `opencode.chatStream`
